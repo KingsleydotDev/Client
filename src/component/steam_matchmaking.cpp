@@ -107,6 +107,95 @@ namespace steam_matchmaking
 				pop edi
 			}
 		}
+
+		bool running_server()
+		{
+			const auto* running = game::Dvar_FindVar("sv_running");
+			return running && running->current.enabled;
+		}
+
+		class native_name
+		{
+		public:
+			game::dvar_s* ready()
+			{
+				if (!xlive::is_local_shim_loaded()) return nullptr;
+				auto* name = game::Dvar_FindVar("name");
+				if (!name || static_cast<unsigned char>(name->type) != game::DVAR_TYPE_STRING) return nullptr;
+				if (!reserved_)
+				{
+					using get_xuid = DWORD(WINAPI*)(DWORD, ULONGLONG*);
+					const auto get = reinterpret_cast<get_xuid>(GetProcAddress(GetModuleHandleA("xlive.dll"), MAKEINTRESOURCEA(5261)));
+					ULONGLONG xuid = 0;
+					if (!get || get(0, &xuid) != ERROR_SUCCESS || !xuid) return nullptr;
+					reserved_ = true;
+				}
+				return name;
+			}
+
+			static bool in_match()
+			{
+				return *reinterpret_cast<const int*>(game::game_offset(0x111F45F8)) >= 3 || running_server();
+			}
+
+			const std::string& apply(game::dvar_s* name, const std::string& desired, const bool match)
+			{
+				auto* cache = reinterpret_cast<char*>(game::game_offset(0x115D6A14));
+				const char* baseline = *cache && std::memchr(cache, 0, 16) ? cache
+					: name->current.string ? name->current.string : "Player";
+				const auto& display = identity_.update(match && !identity_.initialized()
+					? baseline : desired, match);
+				std::memset(cache, 0, 16); std::memcpy(cache, display.data(), display.size());
+				name->flags = static_cast<game::dvar_flags>((static_cast<unsigned int>(name->flags)
+					& ~static_cast<unsigned int>(game::dvar_flags::read_only | game::dvar_flags::write_protected | game::dvar_flags::latched))
+					| game::dvar_flags::saved | game::dvar_flags::user_info | (match ? game::dvar_flags::read_only : game::dvar_flags::none));
+				if (!name->current.string || display != name->current.string) game::Dvar_SetString("name", display.c_str());
+				return display;
+			}
+
+		private:
+			steam_identity::policy identity_;
+			bool reserved_ = false;
+		};
+
+		void print_name()
+		{
+			const auto* name = game::Dvar_FindVar("name");
+			console::info("name: %s\n", name && name->current.string ? name->current.string : "Player");
+		}
+#ifndef CSL_STEAMWORKS
+
+		class offline_name
+		{
+		public:
+			void update()
+			{
+				auto* name = native_.ready();
+				if (!name) return;
+				const bool match = native_name::in_match();
+				const bool use_requested = !match && !requested_.empty();
+				const std::string desired = use_requested ? requested_
+					: name->current.string && *name->current.string ? name->current.string : last_;
+				last_ = native_.apply(name, desired, match);
+				if (use_requested) requested_.clear();
+			}
+
+			void set(const std::string& name)
+			{
+				if (!xlive::is_local_shim_loaded())
+				{ console::warn("name: a signed-in Games for Windows LIVE name cannot be changed.\n"); return; }
+				requested_ = steam_identity::display_name(name);
+				const std::string display = requested_;
+				update();
+				if (requested_.empty()) console::info("name: changed to %s\n", display.c_str());
+				else console::info("name: %s will be used from the next lobby or match\n", display.c_str());
+			}
+
+		private:
+			native_name native_;
+			std::string requested_, last_;
+		};
+#endif
 	}
 #ifdef CSL_STEAMWORKS
 	namespace
@@ -842,9 +931,8 @@ namespace steam_matchmaking
 			std::string published_native_identity_;
 			static constexpr int relay_channel = 17;
 			steam_companion::client presence_;
-			steam_identity::policy identity_;
+			native_name native_name_;
 			std::string manual_name_;
-			bool identity_reserved_ = false;
 			HMODULE module_ = nullptr;
 			CSteamID lobby_;
 			uint32 host_ip_ = 0, published_ip_ = 0, attempted_ip_ = 0;
@@ -1007,42 +1095,14 @@ namespace steam_matchmaking
 
 			void update_identity(const bool starting = false)
 			{
-				// Never rewrite real GFWL's signed-in account. The local shim keeps
-				// its XUID/profile stable; only the native display cache is synced.
-				if (!xlive::is_local_shim_loaded()) return;
-				auto* name = game::Dvar_FindVar("name");
-				if (!name || static_cast<unsigned char>(name->type) != game::DVAR_TYPE_STRING) return;
-				if (!identity_reserved_)
-				{
-					// GFWL SDK XUserGetXUID, preserved ordinal 5261: reserve identity
-					// before changing the display name, not from the Steam persona.
-					using get_xuid = DWORD(WINAPI*)(DWORD, ULONGLONG*);
-					const auto get = reinterpret_cast<get_xuid>(GetProcAddress(GetModuleHandleA("xlive.dll"), MAKEINTRESOURCEA(5261)));
-					ULONGLONG xuid = 0;
-					if (!get || get(0, &xuid) != ERROR_SUCCESS || !xuid) return;
-					identity_reserved_ = true;
-				}
-				const auto state = *reinterpret_cast<const int*>(game::game_offset(0x111F45F8));
-				const bool match = starting || state >= 3 || running_server() || host_launch_started_ != 0;
+				auto* name = native_name_.ready();
+				if (!name) return;
+				const bool match = starting || native_name::in_match() || host_launch_started_ != 0;
 				const auto* automatic = game::Dvar_FindVar("steam_useSteamName");
 				const bool steam_name = automatic && automatic->current.enabled && active_ && SteamUser()->BLoggedOn();
 				const std::string desired = steam_name ? SteamFriends()->GetPersonaName()
 					: !manual_name_.empty() ? manual_name_ : name->current.string ? name->current.string : "Player";
-				auto* cache = reinterpret_cast<char*>(game::game_offset(0x115D6A14));
-				const char* baseline = *cache && std::memchr(cache, 0, 16) ? cache
-					: name->current.string ? name->current.string : "Player";
-				// Steam may initialize late, after a map is already active. In that
-				// case retain the native name, not a newly fetched Steam persona.
-				const auto& display = identity_.update(match && !identity_.initialized()
-					? baseline : desired, match);
-				// QoS 1024B670 caches XUserGetName at 115D6A14, 16 bytes, stride
-				// 72; 103ED3E0 overwrites outgoing userinfo name from this cache.
-				// Do not touch the adjacent XUID or relogin/recreate a profile.
-				std::memset(cache, 0, 16); std::memcpy(cache, display.data(), display.size());
-				name->flags = static_cast<game::dvar_flags>((static_cast<unsigned int>(name->flags)
-					& ~static_cast<unsigned int>(game::dvar_flags::read_only | game::dvar_flags::write_protected | game::dvar_flags::latched))
-					| game::dvar_flags::saved | game::dvar_flags::user_info | (match ? game::dvar_flags::read_only : game::dvar_flags::none));
-				if (!name->current.string || display != name->current.string) game::Dvar_SetString("name", display.c_str());
+				const auto& display = native_name_.apply(name, desired, match);
 				if (active_ && lobby_.IsValid() && SteamUser()->BLoggedOn()
 					&& display != SteamMatchmaking()->GetLobbyMemberData(lobby_, SteamUser()->GetSteamID(), "csl_display_name"))
 					SteamMatchmaking()->SetLobbyMemberData(lobby_, "csl_display_name", display.c_str());
@@ -1464,12 +1524,6 @@ namespace steam_matchmaking
 				last_auto_attempt_ = GetTickCount64(); auto_create_requested_ = true;
 				create(true, "");
 				if (!pending_) auto_create_requested_ = false;
-			}
-
-			bool running_server() const
-			{
-				const auto* running = game::Dvar_FindVar("sv_running");
-				return running && running->current.enabled;
 			}
 
 			const char* host_kind() const
@@ -1895,7 +1949,7 @@ namespace steam_matchmaking
 			command::add("steam_friend_join", [enqueue]() { enqueue([](service& s) { s.friends_action(false); }); });
 			command::add("name", [enqueue](const command::params& p) {
 				if (p.size() < 2)
-				{ const auto* name = game::Dvar_FindVar("name"); console::info("name: %s\n", name && name->current.string ? name->current.string : "Player"); return; }
+				{ print_name(); return; }
 				const std::string desired = p.join(1);
 				enqueue([desired](service& s) { s.set_name(desired); });
 			});
@@ -1989,6 +2043,13 @@ namespace steam_matchmaking
 				scheduler::once([]() { find_match_error("Steam support is unavailable in this build. Offline and System Link play remain available."); }, scheduler::main);
 			};
 			cancel_match_action = {};
+			const auto player_name = std::make_shared<offline_name>();
+			command::add("name", [player_name](const command::params& p) {
+				if (p.size() < 2) { print_name(); return; }
+				const std::string desired = p.join(1);
+				scheduler::once([player_name, desired]() { player_name->set(desired); }, scheduler::main);
+			});
+			scheduler::loop([player_name]() { player_name->update(); }, scheduler::main, 1s);
 			scheduler::once([]()
 			{
 				console::warn("Steam online services unavailable in this build. To access online services, you must be signed into Steam and use a Steam-enabled client. Offline play remains available.\n");

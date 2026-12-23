@@ -7,6 +7,7 @@
 #include "utils/scheduler.hpp"
 #include "utils/hook.hpp"
 #include "steam_identity.hpp"
+#include "progression.hpp"
 #include <deque>
 #include <map>
 
@@ -204,6 +205,11 @@ namespace steam_leaderboards
             if (!self || self != xuid || !views || !count || count > 5)
                 return finish(op, ERROR_INVALID_PARAMETER);
             std::lock_guard lock(mutex);
+            if (progression::leaderboards_blocked())
+            {
+                last_status = "Upload blocked: rank was set by a console command";
+                return finish(op, ERROR_ACCESS_DENIED);
+            }
             if (requests.size() + count + (op ? 1u : 0u) > 32) return finish(op, ERROR_BUSY);
             for (DWORD i = 0; i < count; ++i)
             {
@@ -282,6 +288,8 @@ namespace steam_leaderboards
             const bool ingame = flag("csl_public_match") && *reinterpret_cast<const int*>(game::game_offset(0x111F45F8)) == 10;
             const bool ended = was_public_ingame && !ingame; was_public_ingame = ingame;
             if (!ended || !*reinterpret_cast<const BYTE*>(game::game_offset(0x116101C8))) return;
+            if (progression::leaderboards_blocked())
+            { last_status = "Upload blocked: rank was set by a console command"; return; }
             // Same real playerStatsTable mapping and numeric conversion as LB_UploadPlayerStats,
             // without changing onlinegame or fabricating a LIVE session handle.
             const auto* indices = reinterpret_cast<const unsigned*>(game::game_offset(0x11634E08));
