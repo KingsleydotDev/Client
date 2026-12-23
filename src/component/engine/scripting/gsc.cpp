@@ -4,6 +4,7 @@
 #include "component/engine/console/console.hpp"
 #include "filesystem.hpp"
 #include "gsc.hpp"
+#include "component/player_limit.hpp"
 #include "component/utils/scheduler.hpp"
 
 #include "game/game.hpp"
@@ -365,6 +366,41 @@ namespace gsc
 			return rawfile_ptr;
 		}
 
+		// Stock scripts start these threads at every spawn and never end them. A match of twelve is over long
+		// before the 65534 script variables are used up; with 63 players that took under four minutes.
+		struct endless_threads { const char* file; std::vector<const char*> functions; };
+		const endless_threads endless_threads_per_spawn[]
+		{
+			{ "maps/mp/gametypes/_battlechatter_mp.gsc", { "claymoreTracking", "proxmineTracking", "reloadTracking", "grenadeTracking" } },
+			{ "common_scripts/ambientpackage.gsc", { "initPlayer" } },
+		};
+
+		game::RawFile* end_threads_at_death(const char* name, game::RawFile* rawfile)
+		{
+			if (!rawfile || !rawfile->buffer || player_limit::max_players() <= 12) return rawfile;
+			const auto* const fix = std::find_if(std::begin(endless_threads_per_spawn), std::end(endless_threads_per_spawn),
+				[&](const endless_threads& entry) { return !_stricmp(entry.file, name); });
+			if (fix == std::end(endless_threads_per_spawn)) return rawfile;
+
+			std::string source = rawfile->buffer;
+			for (const auto* const function : fix->functions)
+			{
+				const auto start = source.find("\n"s + function + "()");
+				const auto body = start == std::string::npos ? start : source.find('{', start);
+				if (body == std::string::npos)
+				{
+					console::warn("player_limit: %s not found in %s\n", function, name);
+					continue;
+				}
+				source.insert(body + 1, " self endon( \"death\" ); self endon( \"disconnect\" );");
+			}
+
+			static std::unordered_map<std::string, game::RawFile*> fixed; // by text: another zone may have another version
+			auto& result = fixed[source];
+			if (!result) result = make_rawfile(fix->file, source);
+			return result;
+		}
+
 		game::RawFile* find_script(game::XAssetType type, const char* name, int allow_create_default)
 		{
 			auto* script = load_custom_script(name);
@@ -378,7 +414,7 @@ namespace gsc
 			utils::io::write_file(utils::string::va("gsc_dump/%s", name), rawfile->buffer);
 			console::debug("Dumped %s\n", name);
 #endif
-			return rawfile;
+			return end_threads_at_death(name, rawfile);
 		}
 
 		void finish_script_loading_stub()

@@ -5,6 +5,7 @@
 #include "loader/component_loader.hpp"
 #include "component/utils/scheduler.hpp"
 #include "component/engine/console/command.hpp"
+#include "component/player_limit.hpp"
 #include "game/dvars.hpp"
 #endif
 #include <rapidjson/document.h>
@@ -104,7 +105,7 @@ namespace discord_rpc
 				const auto* limit = game::Dvar_FindVar("sv_maxclients");
 				if (!limit) return;
 				const int maximum = limit->current.integer;
-				if (maximum < 1 || maximum > 12) return; // Verified retail allocation bound.
+				if (maximum < 1 || maximum > player_limit::capacity()) return;
 				const auto clients = *reinterpret_cast<const std::uintptr_t*>(game::game_offset(0x11CA5D8C));
 				if (!clients) return;
 				value.max_players = maximum;
@@ -120,7 +121,7 @@ namespace discord_rpc
 				const int count = *reinterpret_cast<const int*>(game::game_offset(0x11A7DDCC));
 				// 1028BD50 caches the remote serverinfo sv_maxclients here.
 				const int maximum = *reinterpret_cast<const int*>(game::game_offset(0x113F60D0));
-				if (maximum < 1 || maximum > 12 || count < 0 || count > maximum) return;
+				if (maximum < 1 || maximum > player_limit::capacity() || count < 0 || count > maximum) return;
 				value.players = count;
 				value.max_players = maximum;
 			}

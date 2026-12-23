@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "loader/component_loader.hpp"
+#include "component/botlib/botlib.hpp"
 
 #include "command.hpp"
 #include "console.hpp"
@@ -1118,6 +1119,12 @@ namespace command
 							if (count <= 0)
 							{
 								console::info("usage: addbot [count]\n");
+								return;
+							}
+
+							if (botlib::active())
+							{
+								botlib::add_bots(count);
 								return;
 							}
 

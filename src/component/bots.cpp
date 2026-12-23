@@ -8,6 +8,7 @@
 #include "game/dvars.hpp"
 #include "bot_targeting.hpp"
 #include "bot_combat.hpp"
+#include "botlib/botlib.hpp"
 
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
@@ -28,7 +29,7 @@ namespace bots
 		constexpr int CONTENTS_SOLID_SHOT = 41969713;
 		constexpr int ENTITYNUM_NONE = 1023;
 		constexpr float IW_RAD_TO_ANGLE = 10430.378f;
-		constexpr int MAX_CLIENTS = 18;
+		constexpr int MAX_CLIENTS = 63;
 		constexpr int TARGET_MEMORY_MS = 5000;
 		constexpr int SEARCH_UPDATE_MS = 900;
 		constexpr int STUCK_REPATH_MS = 1400;
@@ -776,6 +777,12 @@ namespace bots
 			const int bot_idx = static_cast<int>((client - clients_base) / CLIENT_STRIDE);
 			if (bot_state_index(bot_idx) < 0) return;
 			sanitize_bot_health(bot_idx, true);
+
+			if (botlib::think(client))
+			{
+				sanitize_bot_health(bot_idx, true);
+				return;
+			}
 
 			game::usercmd_t cmd = {};
 			// QoS SV_ClientThink (102F0BD0) validates against this server clock.

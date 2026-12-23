@@ -396,6 +396,7 @@ workspace "consolation-client"
 		vpaths
 		{
 			["component/gamepad/*"] = { "./src/component/gamepad/**.cpp", "./src/component/gamepad/**.hpp", "./src/component/gamepad/**.h" },
+			["component/botlib/*"] = { "./src/component/botlib/**.cpp", "./src/component/botlib/**.hpp" },
 			["component/engine"] = { "./src/component/engine/*.cpp", "./src/component/engine/*.hpp", "./src/component/engine/*.h" },
 			["component/engine/console"] = { "./src/component/engine/console/*.cpp", "./src/component/engine/console/*.hpp", "./src/component/engine/console/*.h" },
 			["component/engine/mouse_input"] = { "./src/component/engine/mouse_input/*.cpp", "./src/component/engine/mouse_input/*.hpp", "./src/component/engine/mouse_input/*.h" },
@@ -443,6 +444,23 @@ workspace "consolation-client"
 		end
 
 		dependencies.imports()
+
+		-- The ported bot AI is its own library because it does not use the precompiled header.
+		-- Only its bridge to the client, botlib.cpp, is compiled here.
+		removefiles { "./src/component/botlib/**.cpp" }
+		files { "./src/component/botlib/botlib.cpp" }
+		links { "botlib" }
+
+	project "botlib"
+		kind "StaticLib"
+		language "C++"
+		buildoptions { "/utf-8" }
+		defines { "WIN32_LEAN_AND_MEAN", "NOMINMAX", "_CRT_SECURE_NO_WARNINGS" }
+		-- Kept as in the original source: signed compare, float/int conversion, hidden names.
+		disablewarnings { "4244", "4389", "4458", "4459" }
+		files { "./src/component/botlib/**.cpp", "./src/component/botlib/**.hpp" }
+		removefiles { "./src/component/botlib/botlib.cpp", "./src/component/botlib/botlib.hpp" }
+		includedirs { "./src" }
 
 	project "xlive"
 		kind "SharedLib"

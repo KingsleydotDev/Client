@@ -4,6 +4,7 @@
 #include "component/engine/console/console.hpp"
 #include "component/engine/console/command.hpp"
 #include "component/engine/patches/xlive.hpp"
+#include "component/player_limit.hpp"
 #include "camera_validation.hpp"
 #include "traversal_camera_policy.hpp"
 #include "ui_directive_abi.hpp"
@@ -686,8 +687,8 @@ namespace patches
 			const int client = *reinterpret_cast<const int*>(ps + 232);
 			// QoS 10330BD0 selects a 2400-byte character cache. Only touch the
 			// predicted local player's cache, never remote/preview characters.
-			if (client < 0 || client >= 12
-				|| character != reinterpret_cast<const unsigned char*>(game::game_offset(0x12A7E8EC)) + client * 2400
+			if (client < 0 || client >= player_limit::max_players()
+				|| character != reinterpret_cast<const unsigned char*>(player_limit::cgame_client_info()) + client * 2400
 				|| *reinterpret_cast<const int*>(ps + 4) != 0
 				|| *reinterpret_cast<const int*>(ps + 128) != 1023
 				|| (*reinterpret_cast<const unsigned int*>(ps + 12) & 8) != 0) return;
@@ -1132,13 +1133,14 @@ namespace patches
 			const auto selection_site = game::game_offset(0x102A0320);
 			if (matches_bool_load(selection_site, 0x113F25F8)
 				&& *reinterpret_cast<unsigned short*>(camera_site) == 0xBA81
-				&& *reinterpret_cast<std::uintptr_t*>(camera_site + 2) == game::game_offset(0x12A7F124)
+				&& (*reinterpret_cast<std::uintptr_t*>(camera_site + 2) == game::game_offset(0x12A7F124)
+					|| *reinterpret_cast<std::uintptr_t*>(camera_site + 2) == player_limit::cgame_client_info() + 0x838)
 				&& std::memcmp(reinterpret_cast<void*>(camera_site + 6), camera_cmp, sizeof(camera_cmp)) == 0
 				&& std::memcmp(reinterpret_cast<void*>(model_site), model_bytes, sizeof(model_bytes)) == 0)
 			{
 				// Use the native first-person view branch. Suppress only traversal's
 				// external/model camera; never clear replicated movement flags.
-				traversal_camera_entity_address = game::game_offset(0x12A7F124);
+				traversal_camera_entity_address = player_limit::cgame_client_info() + 0x838; // vehicle entity
 				traversal_camera_continue = camera_site + 10;
 				traversal_camera_first_person = game::game_offset(0x102A3EE0);
 				model_camera_continue = model_site + sizeof(model_bytes);
@@ -1695,6 +1697,114 @@ namespace patches
 			}
 		}
 
+		void apply_departed_player_guards()
+		{
+			// QoS 1.1 clears a player's entity links and client model when they leave,
+			// and a full skeleton buffer leaves a visible player without bones. These
+			// native readers assume neither can happen. Each guard takes the path the
+			// surrounding code already uses for "nothing there", or a plain fallback.
+			struct site_bytes
+			{
+				std::uintptr_t address;
+				std::vector<unsigned char> expected;
+			};
+			const std::vector<site_bytes> sites =
+			{
+				{0x101162B1, {0x33, 0xC0, 0x8B, 0x40, 0x7C}},
+				{0x10295095, {0x66, 0x85, 0xC0, 0x74, 0x10, 0x0F, 0xBF, 0xC0}},
+				{0x10176C36, {0x8B, 0x88, 0x84, 0x01, 0x00, 0x00, 0x8B, 0x89, 0xC0, 0x10, 0x00, 0x00}},
+				{0x10176DE1, {0x75, 0x22, 0xE8, 0x68, 0xEF, 0x0B, 0x00}},
+				{0x10279490, {0x33, 0xFF, 0x8B, 0x44, 0x24, 0x0C}},
+				{0x102794A4, {0x75, 0x2F, 0x85, 0xF6, 0x74, 0x0F}},
+				{0x1027C573, {0x75, 0x2F, 0x85, 0xF6, 0x74, 0x0F}},
+			};
+			for (const auto& site : sites)
+			{
+				if (memcmp(reinterpret_cast<const void*>(game::game_offset(site.address)),
+					site.expected.data(), site.expected.size()) != 0)
+				{
+					console::error("[patches - departed players] skipped: unsupported bytes at 0x%08X\n",
+						static_cast<unsigned int>(site.address));
+					return;
+				}
+			}
+
+			try
+			{
+				// Tag lookup for a player without a model: return the default tag.
+				auto* tag_stub = utils::hook::assemble([](utils::hook::assembler& a)
+				{
+					const auto no_model = a.newLabel();
+					a.test(ax, ax);
+					a.jz(no_model);
+					a.jmp(reinterpret_cast<void*>(game::game_offset(0x1029509A)));
+					a.bind(no_model);
+					a.mov(ax, word_ptr(game::game_offset(0x11961E1A)));
+					a.pop(ecx);
+					a.ret();
+				});
+				// Explosive perk of the thrower: none if the thrower left (ECX = perks).
+				auto* perk_stub = utils::hook::assemble([](utils::hook::assembler& a)
+				{
+					const auto done = a.newLabel();
+					a.mov(ecx, eax);
+					a.test(ecx, ecx);
+					a.jz(done);
+					a.mov(ecx, dword_ptr(ecx, 0x184));
+					a.test(ecx, ecx);
+					a.jz(done);
+					a.mov(ecx, dword_ptr(ecx, 0x10C0));
+					a.bind(done);
+					a.jmp(reinterpret_cast<void*>(game::game_offset(0x10176C42)));
+				});
+				// Smoke script event: nobody to notify if the thrower left. Skip before
+				// the script argument is pushed, so the script stack stays balanced.
+				auto* smoke_stub = utils::hook::assemble([](utils::hook::assembler& a)
+				{
+					const auto no_owner = a.newLabel();
+					a.cmp(dword_ptr(edi, 0x1C4), 0);
+					a.je(no_owner);
+					a.call(reinterpret_cast<void*>(game::game_offset(0x10235D50)));
+					a.jmp(reinterpret_cast<void*>(game::game_offset(0x10176DE8)));
+					a.bind(no_owner);
+					a.jmp(reinterpret_cast<void*>(game::game_offset(0x10176E05)));
+				});
+
+				// Head position for the aim target box. Without a head the native code
+				// ends the match with an error; use the standing height instead.
+				// Stack here: EDI, entity, return address, tag name's output vector.
+				auto* head_stub = utils::hook::assemble([](utils::hook::assembler& a)
+				{
+					static const float standing_height = 60.0f;
+					a.mov(ecx, dword_ptr(esp, 4));
+					a.mov(eax, dword_ptr(esp, 0xC));
+					a.movss(xmm0, dword_ptr(ecx, 8));
+					a.movss(dword_ptr(eax), xmm0);
+					a.movss(xmm0, dword_ptr(ecx, 0xC));
+					a.movss(dword_ptr(eax, 4), xmm0);
+					a.movss(xmm0, dword_ptr(ecx, 0x10));
+					a.addss(xmm0, dword_ptr(reinterpret_cast<std::uintptr_t>(&standing_height)));
+					a.movss(dword_ptr(eax, 8), xmm0);
+					a.jmp(reinterpret_cast<void*>(game::game_offset(0x102794D5)));
+				});
+
+				// Ragdoll pose refresh without a model: return and keep the old value,
+				// which no native code reads.
+				utils::hook::set<unsigned char>(game::game_offset(0x101162B1), 0xC3);
+				jump_to_generated_stub(game::game_offset(0x10295095), tag_stub);
+				jump_to_generated_stub(game::game_offset(0x10176C36), perk_stub);
+				jump_to_generated_stub(game::game_offset(0x10176DE3), smoke_stub);
+				jump_to_generated_stub(game::game_offset(0x102794A6), head_stub);
+				utils::hook::set<unsigned short>(game::game_offset(0x10279490), 0x14EB); // no model: jmp 102794A6
+				utils::hook::set<unsigned short>(game::game_offset(0x1027C575), 0xE5EB); // aim assist: jmp 1027C55C, "no target"
+				console::info("[patches - departed players] PATCHED: ragdoll, weapon tag, aim target and grenade owner guards\n");
+			}
+			catch (const std::exception& error)
+			{
+				console::error("[patches - departed players] skipped: %s\n", error.what());
+			}
+		}
+
 		void private_match_set_unpaused()
 		{
 			game::Dvar_SetFromStringByName("cl_paused", "0");
@@ -2143,6 +2253,20 @@ namespace patches
 			return result;
 		}
 
+		std::uintptr_t native_register_bool{};
+
+		__declspec(naked) void register_vsync_default_off()
+		{
+			// Tail call from 0x103AFC14: ECX/EDX and stack arguments (name,
+			// default, flags) stay native; only the default becomes false.
+			// A value already loaded from gfxConfig.cfg still takes precedence.
+			__asm
+			{
+				mov dword ptr [esp + 8], 0
+				jmp dword ptr [native_register_bool]
+			}
+		}
+
 		void apply_video_dvar_patches()
 		{
 			// Verified against QoS 1.1 and COD4 Mac Com_Frame_Try_Block_Function,
@@ -2167,6 +2291,22 @@ namespace patches
 			check(0x102C44A8, "\xE8\xB3\x49\xFB\xFF", 5);
 			check(0x103F6960, "\x6A\x40", 2);
 			check(0x103F6969, "\x6A\x1E", 2);
+			check(0x103AFC14, "\xE8\x47\x92\xEC\xFF", 5);
+
+			// Cmd_Exec_f drops every config line containing a name in this native
+			// table (0x103F4BD0), so a saved com_maxfps never loaded. Alias its
+			// slot to the preceding g_speed entry; all other names stay blocked.
+			const auto blocked_max_fps = game::game_offset(0x1055FD10);
+			const auto blocked_speed = *reinterpret_cast<const char**>(game::game_offset(0x1055FD0C));
+			if (*reinterpret_cast<std::uintptr_t*>(blocked_max_fps) != game::game_offset(0x104C92FC)
+				|| reinterpret_cast<std::uintptr_t>(blocked_speed) != game::game_offset(0x104C9C70))
+			{
+				throw std::runtime_error("Unsupported config filter table for video dvar patches");
+			}
+			utils::hook::set<const char*>(blocked_max_fps, blocked_speed);
+
+			native_register_bool = game::game_offset(0x10278E60);
+			utils::hook::call(game::game_offset(0x103AFC14), register_vsync_default_off);
 
 			utils::hook::call(game::game_offset(0x103BE15B), register_fullscreen_for_window_parms);
 			utils::hook::nop(game::game_offset(0x103BE16D), 5);
@@ -2488,6 +2628,7 @@ namespace patches
 			apply_cinematic_stats_guard();
 			disable_startup_remote_screen_sync();
 			apply_missing_voice_engine_guard();
+			apply_departed_player_guards();
 			apply_private_match_unpause();
 			apply_cg_draw_fps_modes();
 			apply_noclip_vertical_input();
