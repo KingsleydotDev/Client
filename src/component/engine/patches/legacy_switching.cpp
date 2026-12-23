@@ -12,6 +12,7 @@ namespace legacy_switching
   namespace
   {
     game::dvar_s* enabled{};
+    game::dvar_s* iw3_switching{};
     utils::hook::detour begin_hook, check_hook, raise_hook;
     void* begin_original{};
     void* check_original{};
@@ -62,6 +63,8 @@ namespace legacy_switching
     int __cdecl begin(unsigned char* ps, int weapon, int quick)
     {
       const bool preserve = policy::sprint_animation(enabled && enabled->current.enabled, field(ps, 12));
+      const bool sprinting = policy::sprint_animation(iw3_switching && iw3_switching->current.enabled, field(ps, 12));
+      const auto old_state = field(ps, 244);
       const auto animation = field(ps, 4336);
       int result;
       __asm {
@@ -75,6 +78,15 @@ namespace legacy_switching
         mov result, eax
       }
       if (preserve) field(ps, 4336) = animation;
+      // 1021E603 skips the drop animation while sprinting, which leaves the
+      // sprint clip current until the raise replaces it. Go to force idle (1),
+      // which has no animation, so the sprint clip blends out. The 200h bit is
+      // the restart toggle, as in 1021D500. pm_legacySwitching keeps the clip.
+      else if (sprinting && policy::started_drop(old_state, field(ps, 244)))
+      {
+        field(ps, 4336) = policy::force_idle(animation);
+        field(ps, 0x98) = 0;
+      }
       return result;
     }
 
@@ -96,6 +108,14 @@ namespace legacy_switching
       // bypass mantle, cover, ladder, ownership, reload or frozen-player checks.
       if (preserve && policy::cancelled_drop(state, weapon, requested, field(ps, 244)))
         field(ps, 4336) = animation;
+      // QoS 1021DB70 readies the weapon and clears weaponTime (+40), then force
+      // idle (1) is set, which has no animation. The drop clip keeps the torso
+      // until torsoTimer (+98) expires; end it so the idle blends in at once.
+      if (iw3_switching && iw3_switching->current.enabled
+          && policy::cancelled_drop(state, weapon, requested, field(ps, 244)))
+      {
+        field(ps, 0x98) = 0;
+      }
       return result;
     }
 
@@ -148,6 +168,9 @@ namespace legacy_switching
       scheduler::once([] {
         enabled = dvars::Dvar_RegisterBool("pm_legacySwitching", false,
           "Suppress sprint switch animations; retain native switching validation, state 1 and raise timing (0 = stock QoS).",
+          game::dvar_flags::replicated);
+        iw3_switching = dvars::Dvar_RegisterBool("pm_weap_iw3switching", false,
+          "Switching back while a weapon is being put away readies it at once, as in CoD4 (0 = stock QoS).",
           game::dvar_flags::replicated);
       }, scheduler::main);
     }

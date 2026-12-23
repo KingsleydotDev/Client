@@ -9,6 +9,7 @@
 #include "traversal_camera_policy.hpp"
 #include "ui_directive_abi.hpp"
 #include "network_security.hpp"
+#include "config_string_chunk.hpp"
 #include "killcam_hud.hpp"
 #include "headset_presence.hpp"
 #include "component/utils/resources.hpp"
@@ -48,6 +49,73 @@ namespace patches
 		game::dvar_s* r_blur_extra{};
 		game::dvar_s* cl_drawping{};
 		std::uintptr_t packet_last_error_original{};
+		// Scaleform's arena allocator (100025B0/10002640) returns its one 24 MB
+		// VirtualAlloc block on every renderer restart and requests it again at
+		// once. After a map the 32-bit address space may have no 24 MB gap left,
+		// which ended the game with "Out of memory" on disconnect. Keep the
+		// block and hand it back; both run on the renderer's restart path.
+		constexpr std::size_t scaleform_arena_size = 0x1800000;
+		void* scaleform_arena{};
+		std::uintptr_t scaleform_arena_alloc_original{};
+
+		void* __cdecl take_scaleform_arena(const std::size_t size)
+		{
+			if (!scaleform_arena || size != scaleform_arena_size) return nullptr;
+			auto* const block = scaleform_arena;
+			scaleform_arena = nullptr;
+			std::memset(block, 0, size); // VirtualAlloc memory starts zeroed
+			return block;
+		}
+
+		__declspec(naked) void scaleform_arena_alloc_stub()
+		{
+			// EDI = size; returns the block in EAX, like 1026F100.
+			__asm
+			{
+				push edi
+				call take_scaleform_arena
+				add esp, 4
+				test eax, eax
+				jnz done
+				jmp dword ptr[scaleform_arena_alloc_original]
+			done:
+				ret
+			}
+		}
+
+		BOOL WINAPI scaleform_arena_free_stub(void* block, const SIZE_T size, const DWORD type)
+		{
+			MEMORY_BASIC_INFORMATION info{};
+			if (!scaleform_arena && VirtualQuery(block, &info, sizeof(info)) == sizeof(info)
+				&& info.AllocationBase == block && info.State == MEM_COMMIT
+				&& info.RegionSize == scaleform_arena_size)
+			{
+				scaleform_arena = block;
+				return TRUE;
+			}
+			return VirtualFree(block, size, type);
+		}
+
+		void install_scaleform_arena_patch()
+		{
+			const auto alloc_call = game::game_offset(0x100025BD);
+			const auto free_call = game::game_offset(0x1000269D);
+			constexpr unsigned char before_free[] = {0x68, 0x00, 0x80, 0x00, 0x00, 0x53, 0x50};
+			if (*reinterpret_cast<const unsigned char*>(alloc_call) != 0xE8
+				|| alloc_call + 5 + *reinterpret_cast<const std::int32_t*>(alloc_call + 1) != game::game_offset(0x1026F100)
+				|| std::memcmp(reinterpret_cast<const void*>(free_call - 7), before_free, sizeof(before_free)) != 0
+				|| *reinterpret_cast<const std::uint16_t*>(free_call) != 0x15FF
+				|| *reinterpret_cast<const std::uintptr_t*>(free_call + 2) != game::game_offset(0x104761F0))
+			{
+				console::warn("[memory] Scaleform arena reuse skipped: unexpected engine instructions\n");
+				return;
+			}
+			scaleform_arena_alloc_original = game::game_offset(0x1026F100);
+			utils::hook::nop(free_call, 6);
+			utils::hook::call(free_call, scaleform_arena_free_stub);
+			utils::hook::call(alloc_call, scaleform_arena_alloc_stub);
+		}
+
 		int packet_last_error_stub()
 		{
 			const int error = utils::hook::invoke<int>(packet_last_error_original);
@@ -404,6 +472,141 @@ namespace patches
 			utils::hook::nop(site, 14);
 			utils::hook::jump(site, melee_launch_stub);
 		}
+
+		// CoD4 BG_ExecuteCommand input (KisakCOD bg_local.h animScriptCommand_t).
+		struct anim_script_command
+		{
+			std::int16_t body_part[2];
+			std::int16_t anim_index[2]; // negative: that slot of the held weapon's animations
+			std::int16_t duration[2];
+			void* sound;
+		};
+		static_assert(sizeof(anim_script_command) == 0x10);
+
+		// Weapon animation slots 6 (rechamber) and 30 (ads_rechamber), torso only.
+		anim_script_command rechamber_command{ {2, 0}, {-6, 0}, {0, 0}, nullptr };
+		anim_script_command ads_rechamber_command{ {2, 0}, {-30, 0}, {0, 0}, nullptr };
+		constexpr int rechamber_event = 0x100; // above every native script event
+		constexpr int ads_rechamber_event = 0x101;
+		std::uintptr_t weapon_anim_event{};
+		std::uintptr_t execute_anim_command{};
+		std::uintptr_t tls_index_slot{};
+
+		__declspec(naked) void weapon_anim_event_stub()
+		{
+			// QoS PC 1.1 PM_StartWeaponAnim (1021D500) event call: EAX = playerState,
+			// ECX = event, stack = isContinue, force. The scaled clip length is in
+			// the player's thread-local slot, as for native weapon events.
+			__asm
+			{
+				cmp ecx, 100h
+				je hip
+				cmp ecx, 101h
+				je ads
+				jmp dword ptr[weapon_anim_event]
+			hip:
+				push edi
+				mov edi, eax
+				lea eax, rechamber_command
+				jmp run
+			ads:
+				push edi
+				mov edi, eax
+				lea eax, ads_rechamber_command
+			run:
+				push 1 // force
+				push 0 // isContinue
+				push 1 // setTimer
+				call dword ptr[execute_anim_command]
+				add esp, 0Ch
+				mov edx, dword ptr[tls_index_slot]
+				mov edx, [edx]
+				mov ecx, dword ptr fs:[2Ch]
+				mov ecx, [ecx + edx * 4]
+				mov ecx, [ecx + 58h]
+				mov edx, [edi + 0E8h]
+				imul edx, edx, 960h
+				mov dword ptr[ecx + edx + 27A30h], 0
+				pop edi
+				ret
+			}
+		}
+
+		// QoS kept CoD4's bolt-action state (PM_Weapon_CheckForRechamber, 102202F0)
+		// but left WEAP_RECHAMBER and WEAP_ADS_RECHAMBER without an animation, so
+		// the weapon stayed on its firing clip. Only boltAction weapons get here.
+		void install_bolt_action_patch()
+		{
+			const auto call_site = game::game_offset(0x1021D581);
+			const auto table = game::game_offset(0x104B32D0);
+			constexpr unsigned char expected[] = {0x6A, 0x01, 0x6A, 0x00, 0x8B, 0xCF, 0x8B, 0xC6,
+				0xE8, 0x4A, 0xA1, 0xFF, 0xFF, 0x83, 0xC4, 0x08};
+			const auto* const events = reinterpret_cast<const int*>(table);
+			if (std::memcmp(reinterpret_cast<void*>(call_site - 8), expected, sizeof(expected)) != 0
+				|| events[2] != 3 || events[4] != -1 || events[7] != -1)
+			{
+				console::warn("[weapons] bolt-action patch skipped: unexpected engine instructions\n");
+				return;
+			}
+			weapon_anim_event = game::game_offset(0x102176D0);
+			execute_anim_command = game::game_offset(0x102175D0);
+			tls_index_slot = game::game_offset(0x105805DC);
+			utils::hook::call(call_site, weapon_anim_event_stub);
+			utils::hook::set<int>(table + 4 * sizeof(int), rechamber_event);
+			utils::hook::set<int>(table + 7 * sizeof(int), ads_rechamber_event);
+		}
+
+		std::uintptr_t config_string_first_chunk{};
+		std::uintptr_t config_string_next_chunk{};
+
+		int __cdecl config_string_chunk_length(const char* value, int sent, int remaining, int index)
+		{
+			return config_string::chunk_length(value, sent, remaining, index);
+		}
+
+		__declspec(naked) void config_string_chunk_stub()
+		{
+			// QoS PC 1.1 SV_SetConfigstring (102F6080) chunk loop: EBP = sent,
+			// EDI = remaining, ESI = chunk length, stack +10 = value, +430 = index.
+			__asm
+			{
+				mov eax, dword ptr[esp + 430h]
+				mov edx, dword ptr[esp + 10h]
+				push eax
+				push edi
+				push ebp
+				push edx
+				call config_string_chunk_length
+				add esp, 10h
+				mov esi, eax
+				test ebp, ebp
+				jne next_chunk
+				mov bl, 78h
+				jmp dword ptr[config_string_first_chunk]
+			next_chunk:
+				jmp dword ptr[config_string_next_chunk]
+			}
+		}
+
+		// Registering a weapon during a match resends the whole weapon list. A
+		// chunk that began with a separator lost it on the client, joining two
+		// names and dropping the game with "Weapon index mismatch".
+		void install_config_string_chunk_patch()
+		{
+			const auto site = game::game_offset(0x102F6217);
+			constexpr unsigned char expected[] = {0x85, 0xED, 0x75, 0x04, 0xB3, 0x78, 0xEB, 0x08,
+				0x3B, 0xFE, 0x0F, 0x9E, 0xC3, 0x80, 0xC3, 0x79, 0x8B, 0x54, 0x24, 0x10};
+			if (std::memcmp(reinterpret_cast<void*>(site), expected, sizeof(expected)) != 0)
+			{
+				console::warn("[server] config string patch skipped: unexpected engine instructions\n");
+				return;
+			}
+			config_string_next_chunk = game::game_offset(0x102F621F);
+			config_string_first_chunk = game::game_offset(0x102F6227);
+			utils::hook::nop(site, 8);
+			utils::hook::jump(site, config_string_chunk_stub);
+		}
+
 		const char* movement_mode_names[] = { "stock", "iw3" };
 		int applied_movement_mode = -1;
 
@@ -2292,6 +2495,15 @@ namespace patches
 			check(0x103F6960, "\x6A\x40", 2);
 			check(0x103F6969, "\x6A\x1E", 2);
 			check(0x103AFC14, "\xE8\x47\x92\xEC\xFF", 5);
+			// QoS 1.1 RB_SwapBuffers adds a second limiter absent in KisakCOD.
+			// Both server-start lock contention and an unfinished DB registration
+			// (11A761F1 == 0) reach this same Sleep(16), even at com_maxfps 0.
+			// Check both branches and the Sleep import slot after relocation.
+			check(0x103B3825, "\x85\xC0\x74\x14", 4);
+			check(0x103B383A, "\x00\x75\x08\x6A\x10\xFF\x15", 7);
+			const std::uintptr_t sleep_slot = game::game_offset(0x10476240);
+			check(0x103B3841, reinterpret_cast<const char*>(&sleep_slot), sizeof(sleep_slot));
+			check(0x103B3845, "\x8B\x0D", 2);
 
 			// Cmd_Exec_f drops every config line containing a name in this native
 			// table (0x103F4BD0), so a saved com_maxfps never loaded. Alias its
@@ -2314,6 +2526,10 @@ namespace patches
 				game::dvar_flags::saved | game::dvar_flags::latched);
 			utils::hook::set<std::uint8_t>(game::game_offset(0x103F6961), game::dvar_flags::saved);
 			utils::hook::set<std::uint8_t>(game::game_offset(0x103F696A), 85);
+			// Yield to ready workers without imposing a 16 ms floor. Keep both
+			// lock paths, Com_Frame timing and Present intact. Remove with native
+			// swap replacement. Verify across map changes, Alt-Tab and vid_restart.
+			utils::hook::set<std::uint8_t>(game::game_offset(0x103B383E), 0);
 		}
 
 		HWND __stdcall create_window_ex_stub(DWORD ex_style, LPCSTR class_name, LPCSTR window_name, DWORD style, int x, int y, int width, int height, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param)
@@ -2459,6 +2675,11 @@ namespace patches
 
 			if (type == game::DVAR_TYPE_BOOL)
 			{
+				// QoS 103AFC02 defaults VSync on. Only change first registration,
+				// leaving archived choices and renderer re-registration alone.
+				if (!_stricmp(dvarName, "r_vsync"))
+					value.enabled = false;
+
 				auto* var = find_dvar(dvars::overrides::register_bool_overrides, dvarName);
 				if (var)
 				{
@@ -2600,6 +2821,7 @@ namespace patches
 	public:
 		void post_load() override
 		{
+			install_scaleform_arena_patch();
 			const auto packet_error_call = game::game_offset(0x1024482D);
 			constexpr unsigned char packet_error_tail[] = {0x3d, 0x33, 0x27, 0x00, 0x00, 0x74, 0x1f};
 			if (*reinterpret_cast<const unsigned char*>(packet_error_call) == 0xe8
@@ -2703,6 +2925,8 @@ namespace patches
 				bg_improvedMeleeLunge = dvars::Dvar_RegisterBool("bg_improvedMeleeLunge", 0,
 					"Use COD4 distance-based melee launch speed", game::dvar_flags::replicated);
 				install_melee_launch_patch();
+				install_config_string_chunk_patch();
+				install_bolt_action_patch();
 				pm_allowProne = dvars::Dvar_RegisterInt("pm_allowProne",
 					"Prone permission: 0 disabled, 1 enabled with native clearance, 2 stock weapon rules.",
 					2, 0, 2, game::dvar_flags::replicated);
@@ -2808,6 +3032,8 @@ namespace patches
 				game::Com_Printf(0, "Renderer cache: %ux%u windowed=%i refresh=%u interval=0x%08X timer1ms=%i\n",
 					present->BackBufferWidth, present->BackBufferHeight, present->Windowed,
 					present->FullScreen_RefreshRateInHz, present->PresentationInterval, timer_period_active_);
+				game::Com_Printf(0, "Pre-Present yield: %u ms (expected 0)\n",
+					static_cast<unsigned>(*reinterpret_cast<const std::uint8_t*>(game::game_offset(0x103B383E))));
 				if (present->PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE)
 				{
 					game::Com_Printf(0, "VSync can limit FPS to the display refresh rate. Use r_vsync 0; vid_restart for higher FPS.\n");
