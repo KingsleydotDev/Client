@@ -3,20 +3,23 @@
 #include "component/botlib/jb.hpp"
 
 #include "component/botlib/console.hpp"
+#include "component/botlib/logging.hpp"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace jb::bots
 {
-    static const char* const bakedNames[] = { "Dismay", "xKaimma", "GRIIM tB", "IReapZz", "xKazus", "xLXS", 
-        "Seuz", "Crossy", "VanillaPWNZ", "elliot", "lukk", "wifibeachh", "lnphect",
-        "HARRY", "EX1TE", "CHANFLEZOR", "Michael Oliver" , "TWINZ" , "Xevs" , "Toru", "rwhxo", "momo5502",
-        "COKA", "Jebus", "xoxor4d", "ZeRoY", "yolarrydabomb", "Santahunter", "7avern", "Renzy" , "lil suislide", "digga d", "Escapee", "Razzaffa", "Sass", };
+    static const char* const bakedNames[] =
+    {
+        "ujicos", "mjkzys", "Lierrm", "RektInator", "Nucleur", "Vinny", "undercolin", "EdenFPS",
+        "Andersson799", "AnRet", "wknd", "QC", "Noah", "mo", "lil suislide", "Dismay",
+    };
     static constexpr int bakedNameCount = sizeof(bakedNames) / sizeof(bakedNames[0]);
 
-    static constexpr const char* nameFile = "botnames.txt";
+    static constexpr const char* nameFile = "bots.txt";
     static constexpr int fileNameMax = 256;
     static constexpr int nameMaxLength = 32;
 
@@ -114,17 +117,18 @@ namespace jb::bots
     {
         poolCount = 0;
 
-        char path[520];
-        if (BotsPath(nameFile, path, sizeof(path)))
+        const std::string host = HostFolder();
+        if (!host.empty())
         {
-            const int loaded = ReadNameFile(path);
+            const std::string path = host + nameFile;
+            const int loaded = ReadNameFile(path.c_str());
             if (loaded < 0)
             {
-                WriteNameFile(path);
+                WriteNameFile(path.c_str());
             }
             else
             {
-                ::console::Print("bots: %d names loaded from %s\n", loaded, path);
+                ::console::Print("bots: %d names loaded from %s\n", loaded, path.c_str());
             }
         }
 

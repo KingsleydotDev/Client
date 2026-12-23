@@ -6,8 +6,6 @@
 
 namespace jb::bots
 {
-    int DesiredBotCount();
-
     int DesiredFillCount();
 
     int ReadDvar(const dvar_t* dvar);

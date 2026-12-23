@@ -696,7 +696,7 @@ that a mode has passed in-game testing.
 
 | Name | Description | Example |
 | :--- | :--- | :--- |
-| `addbot [count]` | Spawns one or more multiplayer bots and assigns names from `consolation/bots.txt` when available. | `addbot` `addbot 4` |
+| `addbot [count]` | Adds one or more multiplayer bots, named from `consolation/bots.txt`. `addbot 0` removes them all (`bots_ai 1` only). | `addbot` `addbot 4` `addbot 0` |
 | `dvarDump [filename]` | Prints all registered dvars to the console and can optionally write them to a text file under the `consolation` folder. | `dvarDump` `dvarDump dvars` |
 | `commandDump [filename]` | Prints all registered command names to the console and can optionally write them to a text file under the `consolation` folder. | `commandDump` `commandDump commands` |
 | `listassetpool <poolnumber> [filter]` | Lists assets from the selected asset pool and can optionally filter the output by text. | `listassetpool 0` `listassetpool 13 weapon` |

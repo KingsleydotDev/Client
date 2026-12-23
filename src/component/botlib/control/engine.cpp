@@ -9,6 +9,7 @@
 #include "component/botlib/console.hpp"
 #include "component/botlib/logging.hpp"
 #include "component/botlib/jb_bots.hpp"
+#include <atomic>
 #include <Windows.h>
 #include <string>
 #include <chrono>
@@ -70,7 +71,7 @@ namespace jb::bots
         static constexpr int maxMs = 720000;
     };
 
-    static dvar_t* countDvar  = nullptr;
+    static std::atomic<int> desiredBots{ 0 };
     static dvar_t* fillDvar   = nullptr;
 
     static dvar_t* generateDvar = nullptr;
@@ -1337,7 +1338,7 @@ namespace jb::bots
     }
 
 
-    static const char* const extraSettingNames[] = { "bots", "sv_bots_fill", "bots_debug", "bots_autogen" };
+    static const char* const extraSettingNames[] = { "sv_bots_fill", "bots_debug", "bots_autogen" };
 
     static bool SaveSettingsFile()
     {
@@ -1652,7 +1653,7 @@ namespace jb::bots
         }
         lastGenerateValue = generateValue;
 
-        const bool wantsBots = ReadDvar(countDvar) > 0 || ReadDvar(fillDvar) > 0;
+        const bool wantsBots = desiredBots > 0 || ReadDvar(fillDvar) > 0;
         const bool isBuildPending = staleRegenCountdown > 0 && *activeMap
             && (generateValue || (ReadDvar(autogenDvar) && wantsBots));
         if (isBuildPending && !navgen::IsGenQueueActive())
@@ -1689,7 +1690,7 @@ namespace jb::bots
         ScanHazards();
         SweepRadar();
 
-        int target = ReadDvar(countDvar);
+        int target = desiredBots;
         const bool isGenerating = navgen::IsGenQueueActive() || isBuildPending;
         if (isGenerating)
         {
@@ -1979,7 +1980,13 @@ namespace jb::bots
 
     int DesiredBotCount()
     {
-        return ReadDvar(countDvar);
+        return desiredBots;
+    }
+
+
+    void SetDesiredBotCount(int count)
+    {
+        desiredBots = count;
     }
 
 
@@ -1993,12 +2000,9 @@ namespace jb::bots
     {
         console::Init();
         LoadIdentities();
-        countDvar = Dvar_RegisterInt(
-            "bots", 0, 0, maxPlayers - 1, 0,
-            "test clients to keep in the match while hosting, and as many in the pregame lobby; 0 off, N keeps N bots joined, topped up as they leave");
         fillDvar = Dvar_RegisterInt(
             "sv_bots_fill", 0, 0, maxPlayers, 0,
-            "players to keep in the lobby and the match in total, bots making up the difference (bots_reserve keeps seats open for joiners); 0 off, and `bots` wins where it asks for more");
+            "players to keep in the lobby and the match in total, bots making up the difference (bots_reserve keeps seats open for joiners); 0 off, and addbot wins where it asks for more");
         debugDvar = Dvar_RegisterInt(
             "bots_debug", 0, 0, 1, 0,
             "0 off; 1 prints a breadcrumb through the bot AI pass, to find where a hang is");

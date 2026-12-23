@@ -1116,6 +1116,12 @@ namespace command
 							load_bot_names();
 
 							const int count = (args.size() >= 2) ? std::atoi(args[1]) : 1;
+							if (args.size() >= 2 && !std::strcmp(args[1], "0") && botlib::active())
+							{
+								botlib::remove_bots();
+								return;
+							}
+
 							if (count <= 0)
 							{
 								console::info("usage: addbot [count]\n");

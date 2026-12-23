@@ -11,7 +11,6 @@
 #include "component/player_limit.hpp"
 
 #include <utils/hook.hpp>
-#include <utils/string.hpp>
 
 #include "component/botlib/jb_bots.hpp"
 #include "component/botlib/navgen/overlay.hpp"
@@ -148,9 +147,15 @@ namespace botlib
 
 	void add_bots(const int count)
 	{
-		const auto* const dvar = game::Dvar_FindVar("bots");
-		if (!dvar) return;
-		game::Dvar_SetFromStringByName("bots", utils::string::va("%d", std::clamp(dvar->current.integer + count, 0, player_limit::capacity() - 1)));
+		const int wanted = std::clamp(jb::bots::DesiredBotCount() + count, 0, player_limit::capacity() - 1);
+		jb::bots::SetDesiredBotCount(wanted);
+		console::info("addbot: keeping %d bot(s) in the match\n", wanted);
+	}
+
+	void remove_bots()
+	{
+		jb::bots::SetDesiredBotCount(0);
+		console::info("addbot: removing all bots\n");
 	}
 
 	class component final : public component_interface
@@ -176,8 +181,8 @@ namespace botlib
 				jb::bots::Install(player_limit::capacity());
 				jb::bots::navgen::RegisterOverlayDvars();
 				bots_ai = dvars::Dvar_RegisterInt("bots_ai",
-					"Bot AI: 0 Project: Consolation's original bots, 1 the ported MW2 bots (bots, bots_skill, ...)",
-					0, 0, 1, game::dvar_flags::none);
+					"Bot AI: 0 Project: Consolation's original bots, 1 the ported MW2 bots (bots_skill, ...)",
+					1, 0, 1, game::dvar_flags::none);
 			}, scheduler::main);
 
 			scheduler::loop(draw_overlay, scheduler::renderer);

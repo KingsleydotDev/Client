@@ -7,6 +7,7 @@ Bots are still experimental and still pretty dumb sometimes, but they are more c
 ## Main Command
 
 - `addbot [count]`: spawn one or more bots into the current server
+- `addbot 0`: remove all bots (`bots_ai 1` only)
 
 Examples:
 
@@ -28,9 +29,15 @@ Bot names are loaded from:
 
 `consolation/bots.txt`
 
-If that file is missing or empty, Project: Consolation falls back to generated bot names.
+One name per line, read when the game starts. If the file is missing, it is created with a default list of names.
+Both bot AIs use this file.
 
 ## Related Dvar
+
+### `bots_ai`
+
+`1` (default) uses the newer bot AI, `0` uses the original one. `bot_difficulty` only affects the
+original AI; the newer one uses `bots_skill`.
 
 ### `bot_difficulty`
 
