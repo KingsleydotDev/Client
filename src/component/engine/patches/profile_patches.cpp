@@ -513,6 +513,60 @@ namespace profile_patches
 
 	}
 
+	static void sync_profile_settings()
+	{
+		static constexpr const char* names[] =
+		{
+			"gpad_buttonsConfig", "gpad_button_lstick_deflect_max", "gpad_button_rstick_deflect_max",
+			"input_coverViewSensitivity", "aim_lockon_enabled", "aim_slowdown_enabled", "cover_hints",
+			"r_displaybrightness", "r_displaycontrast", "snd_volume", "snd_musicVolume", "cg_drawCenterDot",
+			"input_viewSensitivity", "aim_autoaim_enabled", "gpad_rumble", "gpad_sticksConfig",
+		};
+		using values = std::array<int, std::size(names)>;
+		static values saved{};
+		static values pending{};
+		static bool ready = false;
+
+		const auto* const profile = reinterpret_cast<const unsigned char*>(game::game_offset(0x115FA8C8));
+		if (!profile[0] || profile[1])
+		{
+			ready = false;
+			return;
+		}
+
+		values current{};
+		for (std::size_t i = 0; i < current.size(); ++i)
+		{
+			const auto* const dvar = game::Dvar_FindVar(names[i]);
+			if (!dvar)
+			{
+				continue;
+			}
+
+			current[i] = dvar->type == game::dvar_type::boolean
+				? static_cast<int>(dvar->current.enabled)
+				: dvar->current.integer;
+		}
+
+		if (!ready)
+		{
+			saved = current;
+			pending = current;
+			ready = true;
+			return;
+		}
+
+		if (current == saved || current != pending)
+		{
+			pending = current;
+			return;
+		}
+
+		saved = current;
+		*reinterpret_cast<unsigned char*>(game::game_offset(0x115FB435)) = 1;
+		game::GamerProfile_UpdateProfileFromDvars(0, 1);
+	}
+
 	class component final : public component_interface
 	{
 	public:
@@ -594,6 +648,8 @@ namespace profile_patches
 					missing_profile.clear();
 				}
 			}, scheduler::main, 250ms);
+
+			scheduler::loop(sync_profile_settings, scheduler::main, 500ms);
 
 			scheduler::on_shutdown([]()
 			{

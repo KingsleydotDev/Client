@@ -18,6 +18,7 @@ The screenshot below shows the custom in-game console overlay:
 
 - `F1`, `\`, `< >`: open or close the small console
 - `Shift + \`, `Shift + < >`: open or close the full console
+- `~` (the key left of `1`): works through the game's default `bind ~ "toggleconsole"`; hold `Shift` for the full console. Bind `toggleconsole` to any other key to open the console with it
 - `Esc`: cancel an explicitly selected autocomplete suggestion, otherwise close the console
 - `Enter`: run exactly the typed command; if a suggestion was explicitly cycled, first commit it without executing
 - `Tab`: autocomplete commands and dvars

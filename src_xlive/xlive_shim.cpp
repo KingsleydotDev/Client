@@ -1888,7 +1888,13 @@ extern "C"
 				continue;
 			}
 
-			const auto value = serialize_profile_value(settings[index].data);
+			auto data = settings[index].data;
+			if (!data.type)
+			{
+				data.type = static_cast<BYTE>((settings[index].setting_id >> 28) & 0xF);
+			}
+
+			const auto value = serialize_profile_value(data);
 			if (!write_file(profile_setting_path(qos_title_id, settings[index].setting_id), value.data(), value.size()))
 			{
 				complete_overlapped(overlapped, ERROR_WRITE_FAULT);

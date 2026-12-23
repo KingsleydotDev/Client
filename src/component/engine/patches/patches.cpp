@@ -2415,6 +2415,14 @@ namespace patches
 			}
 		}
 
+		static void archive_player_look_speeds()
+		{
+			for (const auto* name : { "cl_yawspeed", "cl_pitchspeed", "cl_yawspeed_ads", "cl_pitchspeed_ads" })
+			{
+				make_dvar_saved_and_writable(name);
+			}
+		}
+
 		void make_dvar_debug_writable(const char* name)
 		{
 			auto* const dvar = game::Dvar_FindVar(name);
@@ -2985,6 +2993,7 @@ namespace patches
 				make_dvar_saved_and_writable("vid_xpos");
 				make_dvar_saved_and_writable("vid_ypos");
 				archive_player_video_preferences();
+				archive_player_look_speeds();
 
 				//debug block sv_cheats
 #ifdef DEBUG
@@ -3046,6 +3055,7 @@ namespace patches
 				make_dvar_saved_and_writable("vid_xpos");
 				make_dvar_saved_and_writable("vid_ypos");
 				archive_player_video_preferences();
+				archive_player_look_speeds();
 #ifdef DEBUG
 				make_dvar_debug_writable("r_fullbright");
 #endif

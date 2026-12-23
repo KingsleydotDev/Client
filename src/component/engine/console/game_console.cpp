@@ -2,6 +2,7 @@
 #include "loader/component_loader.hpp"
 
 #include "component/utils/scheduler.hpp"
+#include "component/engine/console/command.hpp"
 
 #include "game/game.hpp"
 #include "game/dvars.hpp"
@@ -48,6 +49,7 @@ namespace game_console
 		bool was_f1_down = false;
 		bool was_oem5_down = false;
 		bool was_oem102_down = false;
+		std::array<bool, 256> console_bind_held{};
 		std::array<bool, 256> key_was_down{};
 		std::array<bool, 256> key_is_down{};
 		std::array<DWORD, 256> key_next_repeat_time{};
@@ -995,6 +997,64 @@ namespace game_console
 			}
 
 			debug_log_toggle(key_name);
+		}
+
+		static bool is_console_bind(const int key)
+		{
+			if (key < 0 || key >= static_cast<int>(console_bind_held.size()))
+			{
+				return false;
+			}
+
+			const auto* const binding = *reinterpret_cast<const char* const*>(
+				game::game_offset(0x11263624 + static_cast<std::uintptr_t>(key) * 12));
+			return binding && !_stricmp(binding, "toggleconsole");
+		}
+
+		static int get_engine_key(const int vk)
+		{
+			constexpr UINT tilde_scan_code = 0x29;
+			if (vk == VK_F1)
+			{
+				return game::K_F1;
+			}
+
+			if (MapVirtualKeyA(static_cast<UINT>(vk), MAPVK_VK_TO_VSC) == tilde_scan_code)
+			{
+				return game::K_TILDE;
+			}
+
+			return std::tolower(static_cast<int>(MapVirtualKeyA(static_cast<UINT>(vk), MAPVK_VK_TO_CHAR) & 0xFF));
+		}
+
+		static bool is_handled_by_console_bind(const int vk)
+		{
+			return hooks_installed && is_console_bind(get_engine_key(vk));
+		}
+
+		static bool handle_console_bind(const int key, const bool down)
+		{
+			if (!is_console_bind(key))
+			{
+				return false;
+			}
+
+			auto& held = console_bind_held[static_cast<std::size_t>(key)];
+			const bool types_text = key < 128 && key != game::K_TILDE;
+			if (down && !held && !(overlay_active && types_text))
+			{
+				if (is_key_down(VK_SHIFT))
+				{
+					handle_full_console_toggle_press("bind");
+				}
+				else
+				{
+					handle_toggle_press("bind");
+				}
+			}
+
+			held = down;
+			return true;
 		}
 
 		struct overlay_bounds
@@ -2044,6 +2104,11 @@ namespace game_console
 			(void)local_client_num;
 			(void)time;
 
+			if (handle_console_bind(key, down != 0))
+			{
+				return 1;
+			}
+
 			if (overlay_active && down)
 			{
 				switch (key)
@@ -2554,7 +2619,10 @@ namespace game_console
 						handle_special_key(vk);
 						break;
 					default:
-						handle_text_key(vk);
+						if (get_engine_key(vk) != game::K_TILDE || !is_handled_by_console_bind(vk))
+						{
+							handle_text_key(vk);
+						}
 						break;
 					}
 
@@ -2661,6 +2729,7 @@ namespace game_console
 						"con_outputHeightScale",
 						"Height scale for the shift-tab console output pane.",
 						0.72f, 0.20f, 0.98f, game::dvar_flags::saved);
+					command::add("toggleconsole", toggle);
 				}, scheduler::main);
 
 			scheduler::loop([]
@@ -2672,6 +2741,7 @@ namespace game_console
 						was_f1_down = false;
 						was_oem5_down = false;
 						was_oem102_down = false;
+						console_bind_held.fill(false);
 						key_was_down.fill(false);
 						key_next_repeat_time.fill(0);
 						flush_pending_output();
@@ -2689,12 +2759,12 @@ namespace game_console
 					const auto oem5_down = is_key_down(VK_OEM_5);
 					const auto oem102_down = is_key_down(VK_OEM_102);
 
-					if (f1_down && !was_f1_down)
+					if (f1_down && !was_f1_down && !is_handled_by_console_bind(VK_F1))
 					{
 						handle_toggle_press("F1");
 					}
 
-					if (oem5_down && !was_oem5_down)
+					if (oem5_down && !was_oem5_down && !is_handled_by_console_bind(VK_OEM_5))
 					{
 						if (is_any_shift_down())
 						{
@@ -2706,7 +2776,7 @@ namespace game_console
 						}
 					}
 
-					if (oem102_down && !was_oem102_down)
+					if (oem102_down && !was_oem102_down && !is_handled_by_console_bind(VK_OEM_102))
 					{
 						if (is_any_shift_down())
 						{
