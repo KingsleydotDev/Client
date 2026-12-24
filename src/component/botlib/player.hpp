@@ -26,7 +26,6 @@ namespace jb
         travTypePipe = 7,
     };
 
-    constexpr int eFlagUsingTurret = 0x200;
 
     enum CoverFlag : int
     {
@@ -95,11 +94,6 @@ namespace jb
         weapFireBurst4 = 4,
     };
 
-    enum PerkBit : unsigned int
-    {
-        psPerkArmorPiercing = 0x800000,
-    };
-
     constexpr int weaponIndexLimit = 256;
 
     struct playerState_s
@@ -157,8 +151,7 @@ namespace jb
         unsigned int weapons[8];
         unsigned int weaponold[8];
         unsigned int weaponrechamber[8];
-        char pad11[340];
-        int locationSelectionInfo;
+        char pad11[344];
         int sprintButtonUpRequired;
         int sprintDelay;
         int lastSprintStart;
@@ -173,7 +166,7 @@ namespace jb
         char pad14[16];
         int coverFlags;
         char pad15[228];
-        int loadoutClass;
+        int playerType;
         char pad16[4];
         unsigned char playerStateByte;
         char pad17[15];
@@ -213,33 +206,19 @@ namespace jb
     static_assert(offsetof(playerState_s, weapons) == 0xD84);
     static_assert(offsetof(playerState_s, weaponold) == 0xDA4);
     static_assert(offsetof(playerState_s, weaponrechamber) == 0xDC4);
-    static_assert(offsetof(playerState_s, locationSelectionInfo) == 0xF38);
+    static_assert(offsetof(playerState_s, sprintButtonUpRequired) == 0xF3C);
     static_assert(offsetof(playerState_s, sprintStartMaxLength) == 0xF50);
     static_assert(offsetof(playerState_s, travType) == 0xF74);
     static_assert(offsetof(playerState_s, travState) == 0xF78);
     static_assert(offsetof(playerState_s, travYaw) == 0xFAC);
     static_assert(offsetof(playerState_s, coverFlags) == 0xFC0);
-    static_assert(offsetof(playerState_s, loadoutClass) == 0x10A8);
+    static_assert(offsetof(playerState_s, playerType) == 0x10A8);
     static_assert(offsetof(playerState_s, playerStateByte) == 0x10B0);
     static_assert(offsetof(playerState_s, perks) == 0x10C0);
     static_assert(offsetof(playerState_s, aimSpreadScale) == 0x10F4);
     static_assert(offsetof(playerState_s, shellshockTime) == 0x10FC);
     static_assert(offsetof(playerState_s, shellshockDuration) == 0x1100);
     static_assert(sizeof(playerState_s) == 0x321C);
-
-    struct TurretInfo
-    {
-        int inuse;
-        int flags;
-        int fireTime;
-        float arcmin[2];
-        float arcmax[2];
-        float dropPitch;
-        char pad0[44];
-    };
-    static_assert(offsetof(TurretInfo, arcmin) == 0xC);
-    static_assert(offsetof(TurretInfo, arcmax) == 0x14);
-    static_assert(sizeof(TurretInfo) == 0x4C);
 
     struct WeaponDef
     {

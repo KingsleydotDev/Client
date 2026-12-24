@@ -87,8 +87,6 @@ namespace jb::bots
     bool IsWalledOff(int clientNum, int other);
     int FindHiddenAreas(int fromArea, const float* around, float maxUnits, int* outAreas, int maxCount);
 
-    bool HasSkyInfo();
-    bool IsNodeUnderSky(int node);
     bool TryGetEnemySpawnGoal(const PlayerView& self, float* out);
 
     const float* HazardHeat(int team);
@@ -98,24 +96,10 @@ namespace jb::bots
         int entity;
         float point[3];
     };
-    struct MapTurret
-    {
-        int entity;
-        float origin[3];
-        float centerYaw;
-        float halfArcDeg;
-        bool isFree;
-    };
     bool TryGetHazardShot(int clientNum, const PlayerView& self, int skipEntity, HazardShot* out);
     bool TryGetFreshIntel(int team, const float* from, float minUnits, float maxUnits, int freshMs, float out[3]);
-    bool TryGetMapTurret(int entity, MapTurret* out);
-    bool TryGetNearestFreeTurret(const float* feet, float maxUnits, MapTurret* out);
-    bool IsOnTurret(int clientNum);
-    bool RunTurret(int clientNum, const PlayerView& self, BotInput& input, int now);
-    void KeepTurretInput(int clientNum, const PlayerView& self, BotInput& input);
     bool TryGetHazardPoint(int entity, float* out);
 
-    int PickHumanHold(int clientNum, const float* around, float minUnits, float maxUnits, float* outLookYaw);
     bool IsLaneNode(int node);
     void AddHeat(int team, int node, float amount);
     void AddStuckHeat(int node);
@@ -141,6 +125,4 @@ namespace jb::bots
 
     void RunCombatAi(int clientNum, BotInput& input, bool useTraces);
     unsigned short PreferredHeldWeapon(const Personality& personality, const playerState_s* playerState);
-
-    bool RunKillstreakAi(int clientNum, BotInput& input);
 }

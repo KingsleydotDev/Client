@@ -13,14 +13,33 @@ namespace jb::bots
 
     const char* TaskName(int kind)
     {
-        static const char* const nameTable[TaskKindCount] = {
-            "none", "roam", "hunt", "push", "cover", "hold", "follow", "capture", "defend", "plant", "defuse", "pickup",
-        };
-        if (kind < 0 || kind >= TaskKindCount)
+        switch (kind)
         {
+        case TaskNone:
+            return "none";
+        case TaskRoam:
+            return "roam";
+        case TaskHunt:
+            return "hunt";
+        case TaskPush:
+            return "push";
+        case TaskCover:
+            return "cover";
+        case TaskHold:
+            return "hold";
+        case TaskFollow:
+            return "follow";
+        case TaskCapture:
+            return "capture";
+        case TaskDefend:
+            return "defend";
+        case TaskDefuse:
+            return "defuse";
+        case TaskPickup:
+            return "pickup";
+        default:
             return "?";
         }
-        return nameTable[kind];
     }
 
 
@@ -37,7 +56,7 @@ namespace jb::bots
     static bool TimesFromArrival(int kind)
     {
         return kind == TaskHold || kind == TaskDefend || kind == TaskCapture || kind == TaskCover
-            || kind == TaskPlant || kind == TaskDefuse;
+            || kind == TaskDefuse;
     }
 
 
@@ -62,7 +81,6 @@ namespace jb::bots
                 task.node, task.lookYaw, task.until, task.source);
             break;
         case TaskCapture:
-        case TaskPlant:
         case TaskDefuse:
             BotLog("task client %d %s %s slot %d (%s) node %d (%s)", clientNum, how, TaskName(task.kind),
                 task.objective, RoleName(task.objectiveRole), task.node, task.source);
@@ -103,11 +121,6 @@ namespace jb::bots
         {
             bot.pickupAvoidEntity = bot.task.entity;
             bot.pickupAvoidUntil = endTime + TaskTiming::failedTargetAvoidMs;
-        }
-        if (bot.task.kind == TaskCapture && bot.task.objectiveRole == RoleCrate && std::strcmp(why, "objective gone") != 0)
-        {
-            bot.crateAvoidSlot = bot.task.objective;
-            bot.crateAvoidUntil = endTime + TaskTiming::failedTargetAvoidMs;
         }
         bot.task = Task{};
 
@@ -274,7 +287,7 @@ namespace jb::bots
 
     static bool IsObjectiveTask(const Task& task)
     {
-        return task.kind == TaskCapture || task.kind == TaskDefend || task.kind == TaskPlant || task.kind == TaskDefuse;
+        return task.kind == TaskCapture || task.kind == TaskDefend || task.kind == TaskDefuse;
     }
 
 
@@ -351,8 +364,13 @@ namespace jb::bots
     }
 
 
-    static void ObjectiveWeight(const ObjectivePoint& point, int clientNum, bool isSingleBomb, float* outWeight,
-                                int* outCrowdMax)
+    static bool IsBond(int clientNum)
+    {
+        return PlayerStateOf(clientNum)->playerType == ObjectiveTask::bondPlayerType;
+    }
+
+
+    static void ObjectiveWeight(const ObjectivePoint& point, int clientNum, float* outWeight, int* outCrowdMax)
     {
         *outWeight = 0.0f;
         *outCrowdMax = 0;
@@ -363,57 +381,26 @@ namespace jb::bots
             *outCrowdMax = 3;
             break;
         case RolePickup:
-            if (!point.isFlag)
-            {
-                *outWeight = 80.0f;
-                *outCrowdMax = 1;
-            }
-            else if (point.isOwn)
-            {
-                *outWeight = 90.0f;
-                *outCrowdMax = 2;
-            }
-            else
-            {
-                *outWeight = 70.0f;
-                *outCrowdMax = 3;
-            }
+            *outWeight = 80.0f;
+            *outCrowdMax = 1;
             break;
         case RoleKill:
-            *outWeight = 70.0f;
-            *outCrowdMax = 3;
-            break;
-        case RolePlant:
-            *outWeight = 60.0f;
-            *outCrowdMax = 2;
-            if (isSingleBomb)
+            if (point.carrier != clientNum)
             {
-                *outWeight = 35.0f;
+                *outWeight = 70.0f;
                 *outCrowdMax = 3;
             }
             break;
         case RoleCapture:
-            *outWeight = 60.0f;
-            *outCrowdMax = 3;
+            if (CurrentGametype() != GametypeBe || IsBond(clientNum))
+            {
+                *outWeight = 60.0f;
+                *outCrowdMax = 3;
+            }
             break;
         case RoleDefend:
             *outWeight = 30.0f;
             *outCrowdMax = 2;
-            break;
-        case RoleEscort:
-            if (point.carrier != clientNum)
-            {
-                *outWeight = 25.0f;
-                *outCrowdMax = 2;
-            }
-            break;
-        case RoleCrate:
-            *outWeight = 45.0f;
-            *outCrowdMax = 1;
-            if (point.isOwn)
-            {
-                *outWeight = 70.0f;
-            }
             break;
         default:
             break;
@@ -440,18 +427,12 @@ namespace jb::bots
     }
 
 
-    static bool MakeObjectiveTask(int clientNum, const PlayerView& self, const ObjectivePoint& point, bool isCarrier,
-                                  Task* out)
+    static bool MakeObjectiveTask(int clientNum, const ObjectivePoint& point, Task* out)
     {
         switch (point.role)
         {
-        case RolePlant:
         case RoleDefuse:
         {
-            if (point.role == RolePlant && !isCarrier && HasSingleBomb(self.team))
-            {
-                return MakeObjectiveDefend(clientNum, point, PriorityObjective, out);
-            }
             int node = UseTriggerNode(point.trigger);
             if (node < 0)
             {
@@ -461,22 +442,7 @@ namespace jb::bots
             {
                 return false;
             }
-            int priority = PriorityObjective;
-            if (point.role == RoleDefuse || isCarrier)
-            {
-                priority = PriorityCarry;
-            }
-            const char* source = "objective";
-            if (isCarrier)
-            {
-                source = "carry";
-            }
-            int kind = TaskPlant;
-            if (point.role == RoleDefuse)
-            {
-                kind = TaskDefuse;
-            }
-            Task use = MakeTask(kind, priority, source);
+            Task use = MakeTask(TaskDefuse, PriorityCarry, "objective");
             use.objective = point.slot;
             use.objectiveRole = point.role;
             use.node = node;
@@ -489,7 +455,6 @@ namespace jb::bots
         }
         case RoleCapture:
         case RolePickup:
-        case RoleCrate:
         {
             if (point.node < 0)
             {
@@ -503,12 +468,6 @@ namespace jb::bots
             if (point.role == RolePickup)
             {
                 capture.until = Pickup::holdMs;
-            }
-            if (point.role == RoleCrate)
-            {
-                capture.priority = PriorityHelp;
-                capture.source = "crate";
-                capture.until = Crate::stayMs;
             }
             capture.point[0] = point.origin[0];
             capture.point[1] = point.origin[1];
@@ -528,95 +487,9 @@ namespace jb::bots
             *out = hunt;
             return true;
         }
-        case RoleEscort:
-        {
-            Task follow = MakeTask(TaskFollow, PriorityObjective, "escort");
-            follow.client = point.carrier;
-            follow.until = ObjectiveTask::carrierMs;
-            follow.objective = point.slot;
-            follow.objectiveRole = point.role;
-            *out = follow;
-            return true;
-        }
         default:
             return false;
         }
-    }
-
-
-    static bool MakeDeliveryTask(int clientNum, const PlayerView& self, Task* out)
-    {
-        const int team = self.team;
-        float feet[3];
-        FeetOf(self, feet);
-        if (IsBombMode())
-        {
-            int best = -1;
-            float bestScore = 0.0f;
-            for (int i = 0; i < ObjectiveCount(team); ++i)
-            {
-                const ObjectivePoint& point = ObjectiveAt(team, i);
-                if (point.role != RolePlant || point.carrier >= 0)
-                {
-                    continue;
-                }
-                const float distance = std::sqrt(DistanceSq2D(feet, point.origin));
-                const float score = Flrand(0.7f, 1.3f) / (1.0f + distance / ObjectiveTask::farUnits);
-                if (best < 0 || score > bestScore)
-                {
-                    best = i;
-                    bestScore = score;
-                }
-            }
-            if (best < 0)
-            {
-                return false;
-            }
-            return MakeObjectiveTask(clientNum, self, ObjectiveAt(team, best), true, out);
-        }
-        if (CurrentGametype() != GametypeCtf)
-        {
-            return false;
-        }
-
-        float base[3];
-        int slot = -1;
-        int node = -1;
-        for (int i = 0; i < ObjectiveCount(team); ++i)
-        {
-            const ObjectivePoint& point = ObjectiveAt(team, i);
-            if (point.role == RoleDefend && point.isFlag && point.carrier < 0)
-            {
-                slot = point.slot;
-                node = point.node;
-                base[0] = point.origin[0];
-                base[1] = point.origin[1];
-                base[2] = point.origin[2];
-                break;
-            }
-        }
-        if (slot < 0)
-        {
-            if (!TryGetHomeBase(team, base))
-            {
-                return false;
-            }
-            node = waypoints::Nearest(base);
-        }
-        if (node < 0)
-        {
-            return false;
-        }
-        Task deliver = MakeTask(TaskCapture, PriorityCarry, "carry");
-        deliver.objective = slot;
-        deliver.objectiveRole = RoleEscort;
-        deliver.node = node;
-        deliver.until = ObjectiveTask::captureStayMs;
-        deliver.point[0] = base[0];
-        deliver.point[1] = base[1];
-        deliver.point[2] = base[2];
-        *out = deliver;
-        return true;
     }
 
 
@@ -627,14 +500,9 @@ namespace jb::bots
         {
             return false;
         }
-        if (CarriedObjective(team, clientNum))
-        {
-            return MakeDeliveryTask(clientNum, self, out);
-        }
 
         float feet[3];
         FeetOf(self, feet);
-        const bool isSingleBomb = HasSingleBomb(team);
         int best = -1;
         float bestScore = 0.0f;
         for (int i = 0; i < ObjectiveCount(team); ++i)
@@ -642,7 +510,7 @@ namespace jb::bots
             const ObjectivePoint& point = ObjectiveAt(team, i);
             float weight = 0.0f;
             int crowdMax = 0;
-            ObjectiveWeight(point, clientNum, isSingleBomb, &weight, &crowdMax);
+            ObjectiveWeight(point, clientNum, &weight, &crowdMax);
             if (weight <= 0.0f)
             {
                 continue;
@@ -665,28 +533,12 @@ namespace jb::bots
         {
             return false;
         }
-        return MakeObjectiveTask(clientNum, self, ObjectiveAt(team, best), false, out);
+        return MakeObjectiveTask(clientNum, ObjectiveAt(team, best), out);
     }
 
 
-    static const char* ObjectiveEndReason(int clientNum, const PlayerView& self, const Task& task)
+    static const char* ObjectiveEndReason(const PlayerView& self, const Task& task)
     {
-        if (task.kind == TaskCapture && task.objectiveRole == RoleEscort)
-        {
-            if (!CarriedObjective(self.team, clientNum))
-            {
-                return "delivered";
-            }
-            return nullptr;
-        }
-        if (task.kind == TaskFollow)
-        {
-            if (!CarriedObjective(self.team, task.client))
-            {
-                return "not carrying";
-            }
-            return nullptr;
-        }
         if (task.kind == TaskHunt)
         {
             float carrierFeet[3];
@@ -705,25 +557,17 @@ namespace jb::bots
         {
             return "objective changed";
         }
-        if (task.objectiveRole == RolePickup && point->carrier >= 0)
-        {
-            return "taken";
-        }
-        if (task.kind == TaskPlant && HasSingleBomb(self.team) && !CarriedObjective(self.team, clientNum))
-        {
-            return "no bomb";
-        }
         return nullptr;
     }
 
 
-    static int UrgencyRank(int role, bool isUrgentPickup)
+    static int UrgencyRank(int role)
     {
         if (role == RoleDefuse)
         {
             return 3;
         }
-        if (role == RoleKill || (role == RolePickup && isUrgentPickup))
+        if (role == RoleKill || role == RolePickup)
         {
             return 2;
         }
@@ -743,32 +587,17 @@ namespace jb::bots
         const int team = self.team;
         const Task& current = bot.task;
 
-        if (CarriedObjective(team, clientNum))
-        {
-            const bool isDelivering = current.priority == PriorityCarry
-                && (current.kind == TaskPlant || (current.kind == TaskCapture && current.objectiveRole == RoleEscort));
-            Task deliver;
-            if (!isDelivering && MakeDeliveryTask(clientNum, self, &deliver))
-            {
-                StartsNow(deliver, now);
-                RequestTask(clientNum, deliver);
-            }
-            return;
-        }
-
         if (IsUsingObjective(clientNum))
         {
             return;
         }
         float feet[3];
         FeetOf(self, feet);
-        const bool isSingleBomb = HasSingleBomb(team);
-        const int currentRank = UrgencyRank(current.objectiveRole, true);
+        const int currentRank = UrgencyRank(current.objectiveRole);
         for (int i = 0; i < ObjectiveCount(team); ++i)
         {
             const ObjectivePoint& point = ObjectiveAt(team, i);
-            const bool isUrgentPickup = point.role == RolePickup && (!point.isFlag || point.isOwn);
-            const int rank = UrgencyRank(point.role, isUrgentPickup);
+            const int rank = UrgencyRank(point.role);
             if (rank == 0 || rank <= currentRank)
             {
                 continue;
@@ -781,14 +610,14 @@ namespace jb::bots
             }
             float weight = 0.0f;
             int crowdMax = 0;
-            ObjectiveWeight(point, clientNum, isSingleBomb, &weight, &crowdMax);
+            ObjectiveWeight(point, clientNum, &weight, &crowdMax);
             if (crowdMax <= 0 || CountOnObjective(clientNum, team, point) >= crowdMax
                 || !IsAmongNearest(clientNum, team, feet, point.origin, crowdMax))
             {
                 continue;
             }
             Task task;
-            if (MakeObjectiveTask(clientNum, self, point, false, &task))
+            if (MakeObjectiveTask(clientNum, point, &task))
             {
                 StartsNow(task, now);
                 if (RequestTask(clientNum, task))
@@ -801,69 +630,11 @@ namespace jb::bots
     }
 
 
-    static void CheckCrates(int clientNum, const PlayerView& self)
-    {
-        BotState& bot = bots[clientNum];
-        const int now = ServerTimeMs();
-        const bool isOnCrate = bot.task.kind == TaskCapture && bot.task.objectiveRole == RoleCrate;
-        const bool isBusy = isOnCrate || bot.task.kind == TaskPickup || bot.targetClient >= 0 || IsUsingObjective(clientNum);
-        if (now < bot.crateCheckTime || isBusy)
-        {
-            return;
-        }
-        bot.crateCheckTime = now + JitterMs(Crate::checkMs);
-        float feet[3];
-        FeetOf(self, feet);
-        int best = -1;
-        float bestScore = 0.0f;
-        for (int i = 0; i < ObjectiveCount(self.team); ++i)
-        {
-            const ObjectivePoint& point = ObjectiveAt(self.team, i);
-            const bool isAvoided = point.slot == bot.crateAvoidSlot && now < bot.crateAvoidUntil;
-            if (point.role != RoleCrate || point.node < 0 || isAvoided || CountOnObjective(clientNum, self.team, point) > 0)
-            {
-                continue;
-            }
-            float seekUnits = Crate::stealUnits;
-            if (point.isOwn)
-            {
-                seekUnits = Crate::seekUnits;
-            }
-            const float distance = std::sqrt(DistanceSq2D(feet, point.origin));
-            if (distance > seekUnits || !IsAmongNearest(clientNum, self.team, feet, point.origin, 1))
-            {
-                continue;
-            }
-            if (best < 0 || distance < bestScore)
-            {
-                best = i;
-                bestScore = distance;
-            }
-        }
-        if (best < 0)
-        {
-            return;
-        }
-        const ObjectivePoint& target = ObjectiveAt(self.team, best);
-        const char* whose = "enemy";
-        if (target.isOwn)
-        {
-            whose = "friendly";
-        }
-        Task crate;
-        if (MakeObjectiveTask(clientNum, self, target, false, &crate) && RequestTask(clientNum, crate))
-        {
-            BotLog("crate client %d goes for the %s crate in slot %d", clientNum, whose, target.slot);
-        }
-    }
-
-
     static void CheckWeaponPickup(int clientNum, const PlayerView& self)
     {
         BotState& bot = bots[clientNum];
         const int now = ServerTimeMs();
-        const bool isOnCrate = bot.task.kind == TaskCapture && bot.task.objectiveRole == RoleCrate;
-        const bool isBusy = bot.task.kind == TaskPickup || isOnCrate || bot.targetClient >= 0 || IsUsingObjective(clientNum);
+        const bool isBusy = bot.task.kind == TaskPickup || bot.targetClient >= 0 || IsUsingObjective(clientNum);
         if (now < bot.pickupCheckTime || isBusy)
         {
             return;
@@ -1236,14 +1007,13 @@ namespace jb::bots
 
         if (bot.task.objectiveRole != RoleNone)
         {
-            const char* reason = ObjectiveEndReason(clientNum, self, bot.task);
+            const char* reason = ObjectiveEndReason(self, bot.task);
             if (reason)
             {
                 EndTask(clientNum, reason);
             }
         }
         CheckObjectiveUrgency(clientNum, self);
-        CheckCrates(clientNum, self);
         CheckWeaponPickup(clientNum, self);
 
         Task& task = bot.task;
@@ -1329,7 +1099,6 @@ namespace jb::bots
         case TaskHold:
         case TaskDefend:
         case TaskCapture:
-        case TaskPlant:
         case TaskDefuse:
             if (task.stage == 1 && now >= task.until)
             {
@@ -1370,7 +1139,7 @@ namespace jb::bots
 
         const bool isSpell = current.kind == TaskHold || current.kind == TaskFollow
             || current.kind == TaskCapture || current.kind == TaskDefend
-            || current.kind == TaskPlant || current.kind == TaskDefuse;
+            || current.kind == TaskDefuse;
         const bool isResumable = current.priority == PriorityPlan || current.priority == PriorityObjective
             || current.priority == PriorityCarry;
         if (current.kind != TaskNone && isResumable && task.priority > current.priority && isSpell)
@@ -1485,24 +1254,16 @@ namespace jb::bots
         case TaskHold:
         case TaskDefend:
         case TaskCapture:
-        case TaskPlant:
         case TaskDefuse:
             task.stage = 1;
             task.until = now + (task.until > 0 ? task.until : HoldTask::minMs);
-            if (task.kind == TaskCapture || task.kind == TaskPlant || task.kind == TaskDefuse)
+            if (task.kind == TaskCapture || task.kind == TaskDefuse)
             {
                 task.lookYaw = PickLookYaw(clientNum, ReadPlayerView(clientNum));
             }
             bot.holdCrouched = (task.kind == TaskHold || task.kind == TaskDefend)
                 && RollPercent(bot.personality.caution * tuning.stance / 100);
             bot.holdProne = (task.kind == TaskHold || task.kind == TaskDefend) && RollHoldProne(clientNum, task, now);
-            if ((task.kind == TaskHold || task.kind == TaskDefend) && task.node >= 0 && task.node == bot.humanHoldNode)
-            {
-                bot.holdCrouched = RollPercent(static_cast<int>(bot.humanCrouchShare * static_cast<float>(tuning.stance)));
-                bot.holdProne = !bot.personality.isQuickscoper && !bot.personality.isMeleeOnly
-                    && RollPercent(static_cast<int>(bot.humanProneShare * static_cast<float>(tuning.stance)));
-                bot.humanHoldNode = -1;
-            }
             bot.holdSweepStartTime = now;
             bot.holdGlanceNextTime = now + IrandMs(HoldGlance::gapMinMs, HoldGlance::gapMaxMs);
             bot.holdGlanceUntilTime = 0;
@@ -1585,14 +1346,14 @@ namespace jb::bots
             return false;
         }
         return task.kind == TaskCover || task.kind == TaskHold || task.kind == TaskDefend || task.kind == TaskCapture
-            || task.kind == TaskPlant || task.kind == TaskDefuse || task.kind == TaskPickup;
+            || task.kind == TaskDefuse || task.kind == TaskPickup;
     }
 
 
     static bool RollHoldProne(int clientNum, const Task& task, int now)
     {
         const BotState& bot = bots[clientNum];
-        if (tuning.stance == 0 || task.until - now < HoldTask::proneMinMs || bot.personality.isQuickscoper
+        if (tuning.prone == 0 || tuning.stance == 0 || task.until - now < HoldTask::proneMinMs || bot.personality.isQuickscoper
             || bot.personality.isMeleeOnly)
         {
             return false;
@@ -1634,7 +1395,7 @@ namespace jb::bots
         const WeaponInfo weapon = ReadWeapon(PlayerStateOf(clientNum));
         const bool isSightGun = (weapon.weapClass == weapClassSniper && !personality.isQuickscoper)
             || weapon.weapClass == weapClassRifle || weapon.weapClass == weapClassMg;
-        const bool isObjectiveSpot = task.kind == TaskCapture || task.kind == TaskPlant || task.kind == TaskDefuse
+        const bool isObjectiveSpot = task.kind == TaskCapture || task.kind == TaskDefuse
             || task.kind == TaskPickup;
         const bool isScoped = !isObjectiveSpot && weapon.index && isSightGun;
         float sweep = HoldSweep::deg;
@@ -1846,54 +1607,6 @@ namespace jb::bots
     }
 
 
-    static bool RunCrateAction(int clientNum, const PlayerView& self, BotInput& input, const ObjectivePoint* point)
-    {
-        BotState& bot = bots[clientNum];
-        const int now = ServerTimeMs();
-        const bool isFighting = bot.targetClient >= 0 && bot.noTraceTime == 0;
-        if (!point || isFighting)
-        {
-            bot.useStartTime = 0;
-            return false;
-        }
-        float feet[3];
-        FeetOf(self, feet);
-        const float distanceSq = DistanceSq2D(feet, point->origin);
-        if (distanceSq > ObjectiveTask::approachMaxUnits * ObjectiveTask::approachMaxUnits)
-        {
-            bot.useStartTime = 0;
-            return false;
-        }
-        if (distanceSq > Crate::reachUnits * Crate::reachUnits)
-        {
-            bot.useStartTime = 0;
-            StepToward(self, point->origin, input);
-            return true;
-        }
-        input.forward = 0;
-        input.right = 0;
-        if (now < bot.useRetryTime)
-        {
-            input.buttons &= ~cmdButtonUse;
-            return true;
-        }
-        if (bot.useStartTime == 0)
-        {
-            bot.useStartTime = now;
-            BotLog("crate client %d holds use on slot %d", clientNum, point->slot);
-        }
-        if (now - bot.useStartTime > Crate::holdMs)
-        {
-            bot.useStartTime = 0;
-            bot.useRetryTime = now + UseTask::releaseMs;
-            input.buttons &= ~cmdButtonUse;
-            return true;
-        }
-        input.buttons = cmdButtonUse;
-        return true;
-    }
-
-
     bool RunObjectiveAction(int clientNum, const PlayerView& self, BotInput& input)
     {
         BotState& bot = bots[clientNum];
@@ -1903,7 +1616,7 @@ namespace jb::bots
         {
             return RunPickupAction(clientNum, self, input);
         }
-        const bool isUseTask = task.kind == TaskPlant || task.kind == TaskDefuse;
+        const bool isUseTask = task.kind == TaskDefuse;
         if (isUseTask && task.stage == 0 && (bot.targetClient < 0 || bot.noTraceTime != 0))
         {
             const ObjectivePoint* early = FindObjective(self.team, task.objective);
@@ -1930,10 +1643,6 @@ namespace jb::bots
         const bool isFighting = bot.targetClient >= 0 && bot.noTraceTime == 0;
         const ObjectivePoint* point = FindObjective(self.team, task.objective);
 
-        if (!isUseTask && task.objectiveRole == RoleCrate)
-        {
-            return RunCrateAction(clientNum, self, input, point);
-        }
         if (!isUseTask)
         {
             float spot[3] = { task.point[0], task.point[1], task.point[2] };
@@ -1944,7 +1653,7 @@ namespace jb::bots
                 spot[2] = point->origin[2];
             }
             float touchUnits = ObjectiveTask::captureTouchUnits;
-            if (task.objectiveRole == RolePickup || task.objectiveRole == RoleEscort)
+            if (task.objectiveRole == RolePickup || CurrentGametype() == GametypeBe)
             {
                 touchUnits = Pickup::touchUnits;
             }
@@ -2045,7 +1754,6 @@ namespace jb::bots
         case TaskHold:
         case TaskDefend:
         case TaskCapture:
-        case TaskPlant:
         case TaskDefuse:
             _snprintf_s(label, sizeof(label), _TRUNCATE, "%s:%d%s", TaskName(task.kind), task.node, task.stage ? "*" : "");
             return label;

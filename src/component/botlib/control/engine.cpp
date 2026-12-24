@@ -165,28 +165,28 @@ namespace jb::bots
           "  9 = chaos: every aim, reaction and habit number rolled per bot, so the lobby is uneven\n"
           " 10 = adaptive hard: like 8 but aims to keep every player at a K/D of 0.75" },
         { "bots_freeze", &Tuning::freeze, 0, 0, 1,
-          "0 off; 1 takes the bots off the stock AI and holds them still" },
+          "0 off; 1 holds the bots still" },
         { "bots_pingmin", &Tuning::pingMin, 20, 0, 999,
           "lowest ping (ms) a bot shows on the scoreboard; each bot rolls its own between min and max at join" },
         { "bots_pingmax", &Tuning::pingMax, 180, 0, 999,
           "highest ping (ms) a bot shows on the scoreboard; each bot rolls its own between min and max at join" },
         { "bots_class", &Tuning::botClass, 0, 0, ArchetypeCount,
           "which play style every bot gets; a change takes at each bot's next death\n"
-          "  0 = mixed lobby, each bot draws its own style by weight: rusher 22, slayer 28, anchor 14, flanker 12, sniper 16, support 8, tuber 6, knifer 6, shotgunner 6, camper 6, noob 8, tryhard 6\n"
+          "  0 = mixed lobby, each bot draws its own style by weight: rusher 22, slayer 28, anchor 14, flanker 12, sniper 16, support 8, grenadier 6, brawler 6, shotgunner 6, camper 6, noob 8, tryhard 6\n"
           "  1 = rusher: SMG, sprints at the fight, chases what it loses\n"
           "  2 = slayer: assault rifle, steady all-rounder\n"
           "  3 = anchor: LMG or rifle, holds ground and lanes, crouches a lot\n"
-          "  4 = flanker: silenced gun, goes round the long way, hits from behind\n"
-          "  5 = sniper: bolt rifle, every sniper quickscopes and drops the scope after the shot\n"
+          "  4 = flanker: silenced SMG or rifle, goes round the long way, hits from behind\n"
+          "  5 = sniper: WA2000 or Dragunov, every sniper quickscopes and drops the scope after the shot\n"
           "  6 = support: LMG or rifle, sticks with teammates, plays the objective\n"
-          "  7 = noob tuber: grenade launcher first, one man army, danger close\n"
-          "  8 = knifer: melee only, never fires, sprints and lunges\n"
-          "  9 = shotgunner: akimbo shotguns, point blank rusher\n"
-          " 10 = camper: LMG, claymore at the door, long holds, often prone\n"
+          "  7 = grenadier: assault rifle, throws the most grenades\n"
+          "  8 = brawler: melee only, never fires, sprints and lunges\n"
+          "  9 = shotgunner: pump or automatic shotgun, point blank rusher\n"
+          " 10 = camper: LMG, scoped rifle or SMG, long holds, often prone with bots_prone 1\n"
           " 11 = noob: plays like a new player, reloads in a fight, keeps the crosshair low, never checks a corner\n"
-          " 12 = tryhard: SMG, marathon and lightweight, drop and jump shots, throwing knives" },
+          " 12 = tryhard: SMG or rifle, silent footsteps, drop and jump shots" },
         { "bots_sniperlobby", &Tuning::sniperLobby, 0, 0, 1,
-          "0 off; 1 makes every bot a quickscoping sniper (Intervention or Barrett, akimbo pistols, the knife) that never holds the scope; takes at each bot's next death" },
+          "0 off; 1 makes every bot a quickscoping WA2000 sniper that never holds the scope; takes at each bot's next death" },
         { "bots_type", &Tuning::type, 1, 0, 1,
           "0 roam: walk the waypoints and fight what turns up; 1 hunt: each bot picks an enemy (real players first) and heads for them" },
         { "bots_roam", &Tuning::roam, 10, 0, 100,
@@ -206,9 +206,11 @@ namespace jb::bots
         { "bots_burst", &Tuning::burst, 1, 0, 1,
           "0 holds the trigger on full auto; 1 fires in bursts past 300 units, longer bursts the nearer" },
         { "bots_prefire", &Tuning::prefire, 60, 0, 100,
-          "percent of the sight coming up at which a skill 4+ bot starts shooting; 100 waits for it fully; snipers always wait" },
+          "percent of the sight coming up at which a skill 3+ bot starts shooting; 100 waits for it fully; snipers always wait" },
         { "bots_dropshot", &Tuning::dropshot, 100, 0, 300,
           "percent scale on the per-skill drop shot and jump shot chances; 0 off, 100 the table, 300 triple" },
+        { "bots_prone", &Tuning::prone, 0, 0, 1,
+          "0 bots never go prone, so no drop shots; 1 they may, in fights and on long holds" },
         { "bots_swap", &Tuning::swap, 1, 0, 1,
           "0 reloads where it stands; 1 switches to the pistol when the primary runs dry inside 400 units, back after the fight" },
         { "bots_cover", &Tuning::cover, 1, 0, 1,
@@ -230,9 +232,9 @@ namespace jb::bots
         { "bots_yy", &Tuning::yy, 35, 0, 100,
           "percent chance, every second or two on the move, that a quickscoper flicks to its sidearm and back (and once after every shot); 0 off" },
         { "bots_ignore_humans", &Tuning::ignoreHumans, 0, 0, 1,
-          "0 normal; 1 makes bots blind to real players, to watch them fight each other (BO1's sv_botsIgnoreHumans)" },
+          "0 normal; 1 makes bots blind to real players, to watch them fight each other" },
         { "bots_fightmove", &Tuning::fightMove, 1, 0, 1,
-          "0 stops and strafes; 1 keeps walking the route while shooting a target beyond footwork range (BO1's strafe-on-path)" },
+          "0 stops and strafes; 1 keeps walking the route while shooting a target beyond footwork range" },
         { "bots_spread", &Tuning::spread, 100, 0, 300,
           "percent scale on how much a bot avoids ground its teammates just walked, so a squad spreads over the lanes; 0 off, 300 triple" },
         { "bots_churn", &Tuning::churn, 10, 0, 100,
@@ -240,27 +242,25 @@ namespace jb::bots
         { "bots_reserve", &Tuning::reserve, 0, 0, 4,
           "party seats kept open for people joining, in the lobby and mid-match; 0 fills every seat (a joiner then finds the lobby full) and a joining party replaces bots to get in" },
         { "bots_use_grenades", &Tuning::useGrenades, 100, 0, 300,
-          "percent scale on how readily bots throw frags, semtex and tacticals (at the objective, at heard enemies, at team intel, before a push, at a target they lost); 0 never" },
+          "percent scale on how readily bots throw their grenades, frag and tactical (at the objective, at heard enemies, at team intel, before a push, at a target they lost); 0 never" },
         { "bots_equipment", &Tuning::equipment, 1, 0, 1,
-          "0 off; 1 bots plant claymores and throw C4 at the door behind a hold and set the C4 off on an enemy beside it, and throw throwing knives" },
+          "0 off; 1 a bot that carries proximity mines puts one down behind it when it settles into a long hold" },
         { "bots_sprint", &Tuning::sprint, 60, 0, 200,
           "percent scale on each bot's sprint habit; 100 as rolled, 60 about a real lobby's quarter of the time sprinting, 0 never sprints" },
         { "bots_stance", &Tuning::stance, 100, 0, 300,
-          "percent scale on how often a bot crouches when it stops and goes prone on a long hold; 0 stands" },
+          "percent scale on how often a bot crouches when it stops and, with bots_prone 1, goes prone on a long hold; 0 stands" },
         { "bots_ads_class", &Tuning::adsClass, 1, 0, 1,
-          "0 the sight by range alone; 1 by weapon class as real players do: rifles and LMGs aim down the sight, SMGs half and half, shotguns from the hip, machine pistols from the hip inside 700" },
+          "0 the sight by range alone; 1 by weapon class as real players do: rifles and LMGs aim down the sight, SMGs fire from the hip further out, shotguns always from the hip, full-auto sidearms from the hip inside 700" },
         { "bots_jumpshot", &Tuning::jumpshot, 100, 0, 300,
           "percent scale on the jump shot when surprised up close (on top of bots_dropshot); 0 off" },
         { "bots_hop", &Tuning::hop, 100, 0, 500,
           "percent scale on the odd jump on the run, off alert and on the flat (100 is about 3 % a second); 0 off" },
         { "bots_switch", &Tuning::weaponSwitch, 1, 0, 1,
           "0 off; 1 bots switch weapons like players: the shotgun or pistol up close, the secondary instead of a reload mid-fight" },
-        { "bots_human_holds", &Tuning::humanHolds, 1, 0, 1,
-          "0 off; 1 bots hold the spots real players hold on stock maps, facing where they face and in their stance (built in from the demo heat data, 28 maps)" },
         { "bots_moods", &Tuning::moods, 1, 0, 1,
-          "0 off; 1 moods within a life: tilted after deaths in a row, careful one kill short of a streak, restless after a quiet spell" },
+          "0 off; 1 moods within a life: reckless after three deaths in a row without a kill, restless after a quiet spell" },
         { "bots_settings", &Tuning::settings, 0, 0, 2,
-          "0 idle; 1 loads nx1\\Bots\\botsettings.txt into the bots dvars; 2 writes the live values to it; goes back to 0 on its own" },
+          "0 idle; 1 loads consolation\\Bots\\botsettings.txt into the bots dvars; 2 writes the live values to it; goes back to 0 on its own" },
     };
 
 
@@ -458,8 +458,6 @@ namespace jb::bots
         SV_DropClientFn(client, "EXE_DISCONNECTED", 0);
         client->state = 0;
         bots[clientNum].spawnStage = StageNone;
-
-        ClearPlayerData(clientNum);
     }
 
 
@@ -478,24 +476,7 @@ namespace jb::bots
     static bool IsRealGun(int index)
     {
         const WeaponDef* weaponDef = WeaponDefOf(index);
-        if (!weaponDef || WeaponClassOf(weaponDef) == weapClassGrenade)
-        {
-            return false;
-        }
-
-        const char* name = WeaponNameOf(index);
-        if (name
-            && (std::strncmp(name, "killstreak_", 11) == 0
-                || std::strcmp(name, "airdrop_marker_mp") == 0
-                || std::strstr(name, "throwingknife") != nullptr
-                || std::strstr(name, "claymore") != nullptr
-                || std::strstr(name, "c4_mp") != nullptr
-                || std::strstr(name, "grenade") != nullptr
-                || std::strstr(name, "semtex") != nullptr))
-        {
-            return false;
-        }
-        return true;
+        return weaponDef && WeaponClassOf(weaponDef) != weapClassGrenade;
     }
 
 
@@ -734,11 +715,10 @@ namespace jb::bots
     }
 
 
-    static void KeepLoadoutBytes(const playerState_s* playerState, usercmd_s* cmd)
+    static void KeepPlayerType(const playerState_s* playerState, usercmd_s* cmd)
     {
-        const auto* const bytes = reinterpret_cast<const unsigned char*>(playerState);
-        cmd->loadoutClass = static_cast<unsigned char>(*reinterpret_cast<const int*>(bytes + 4264));
-        cmd->playerStateByte = static_cast<unsigned char>(*reinterpret_cast<const int*>(bytes + 4272));
+        cmd->playerType = static_cast<unsigned char>(playerState->playerType);
+        cmd->playerStateByte = playerState->playerStateByte;
     }
 
 
@@ -754,19 +734,6 @@ namespace jb::bots
 
         BotState& limited = bots[clientNum];
         int buttons = input.buttons;
-        const unsigned short heldNow = static_cast<unsigned short>(playerState->weapCommon.weapon);
-        const char* heldName = nullptr;
-        if (heldNow)
-        {
-            heldName = WeaponNameOf(heldNow);
-        }
-        const bool isHoldingStreakRemote = limited.ksPhase == 0 && heldName && std::strncmp(heldName, "killstreak_", 11) == 0;
-        const bool isHoldingBag = heldName && std::strncmp(heldName, "onemanarmy", 10) == 0;
-        const bool isHoldingUseWeapon = heldName && std::strncmp(heldName, "briefcase_bomb", 14) == 0;
-        if (isHoldingStreakRemote)
-        {
-            buttons &= ~(cmdButtonAttack | cmdButtonAds);
-        }
         int adsHoldMs = StanceLimit::adsMinOnMs;
         const float turnStepDeg = std::fabs(WrapDeg(input.angles[1] - limited.lastCmdYaw));
         limited.lastCmdYaw = input.angles[1];
@@ -824,31 +791,12 @@ namespace jb::bots
 
         BotState& bot = bots[clientNum];
         const unsigned short held = static_cast<unsigned short>(playerState->weapCommon.weapon);
-        if (held && bot.ksPhase == 0 && !bot.swapWeapon && bot.yyFrames == 0 && !isHoldingStreakRemote && !isHoldingBag
-            && !isHoldingUseWeapon)
+        if (held && !bot.swapWeapon && bot.yyFrames == 0)
         {
             bot.lastHeldWeapon = held;
         }
 
         unsigned short weapon = input.weapon ? input.weapon : held;
-        if (isHoldingStreakRemote && weapon == held)
-        {
-            weapon = FirstHeldRealWeapon(playerState);
-        }
-        const char* askedName = nullptr;
-        if (weapon)
-        {
-            askedName = WeaponNameOf(weapon);
-        }
-        const bool isAskingUseWeapon = askedName && std::strncmp(askedName, "briefcase_bomb", 14) == 0;
-        if (isAskingUseWeapon && !IsUsingObjective(clientNum))
-        {
-            weapon = bot.lastHeldWeapon;
-            if (!IsHeldWeapon(playerState, weapon))
-            {
-                weapon = FirstHeldRealWeapon(playerState);
-            }
-        }
         if (!IsHeldWeapon(playerState, weapon))
         {
             weapon = held;
@@ -871,20 +819,6 @@ namespace jb::bots
         }
         bot.lastAskedWeapon = weapon;
 
-        unsigned short altWeapon = input.altWeapon;
-        const WeaponDef* weaponDef = weapon ? WeaponDefOf(weapon) : nullptr;
-        if (weaponDef && weaponDef->inventoryType == weapInventoryAltMode)
-        {
-            const int base = FindHeldWeapon(playerState, [weapon](int held)
-            {
-                const WeaponDef* heldDef = WeaponDefOf(held);
-                return heldDef && static_cast<int>(heldDef->altWeaponIndex) == static_cast<int>(weapon);
-            });
-            if (base)
-            {
-                altWeapon = static_cast<unsigned short>(base);
-            }
-        }
         if (input.forward != 0 || input.right != 0)
         {
             ++perfMovingFrames;
@@ -895,7 +829,6 @@ namespace jb::bots
         }
 
         cmd->weapon = weapon;
-        static_cast<void>(altWeapon);
         cmd->offHandIndex = input.offhandWeapon;
 
         signed char forward = input.forward;
@@ -910,7 +843,7 @@ namespace jb::bots
         cmd->meleeChargeYaw = input.meleeYaw;
         cmd->meleeChargeDist = static_cast<unsigned char>(input.meleeDist);
 
-        KeepLoadoutBytes(playerState, cmd);
+        KeepPlayerType(playerState, cmd);
 
         if (limited.isTraced)
         {
@@ -1617,7 +1550,6 @@ namespace jb::bots
             ResetOpening();
             ForgetTeamKnowledge();
             ForgetGunfire();
-            LoadHumanHolds(activeMap);
             for (int i = 0; i <= clientLimit; ++i)
             {
                 bots[i].ping = 0;
@@ -1688,7 +1620,6 @@ namespace jb::bots
         RefreshObjectives();
         RefreshMapInfo();
         ScanHazards();
-        SweepRadar();
 
         int target = desiredBots;
         const bool isGenerating = navgen::IsGenQueueActive() || isBuildPending;

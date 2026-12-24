@@ -147,58 +147,6 @@ namespace jb::bots
         BotLog("names: %d preferred, %d in the pool", preferredCount, poolCount);
     }
 
-    static int namePerm[fileNameMax + bakedNameCount];
-
-    static void BuildNamePermutation()
-    {
-        for (int i = 0; i < preferredCount; ++i)
-        {
-            namePerm[i] = i;
-        }
-        for (int i = preferredCount - 1; i > 0; --i)
-        {
-            const int j = static_cast<int>(NextRand() % static_cast<unsigned int>(i + 1));
-            const int tmp = namePerm[i];
-            namePerm[i] = namePerm[j];
-            namePerm[j] = tmp;
-        }
-    }
-
-
-    struct BotLevel
-    {
-        static constexpr int min = 4;
-        static constexpr int max = 67;
-    };
-
-    static int RollRank()
-    {
-        return BotLevel::min - 1 + static_cast<int>(NextRand() % static_cast<unsigned int>(BotLevel::max - BotLevel::min + 1));
-    }
-
-
-    static int RollPrestige()
-    {
-        return 0;
-    }
-
-
-    Identity IdentityFor(int ordinal)
-    {
-        if (ordinal < 0)
-        {
-            ordinal = 0;
-        }
-
-        const unsigned int id = static_cast<unsigned int>(namePerm[ordinal % preferredCount]);
-
-        Identity identity = {};
-        identity.name = namePool[id];
-        identity.rank = RollRank();
-        identity.prestige = RollPrestige();
-        return identity;
-    }
-
     static int PickUntakenName(int first, int count, const char* const* takenNames, int takenCount)
     {
         if (count <= 0)
@@ -242,14 +190,11 @@ namespace jb::bots
 
         Identity identity = {};
         identity.name = namePool[chosen];
-        identity.rank = RollRank();
-        identity.prestige = RollPrestige();
         return identity;
     }
 
     void LoadIdentities()
     {
         LoadBotNames();
-        BuildNamePermutation();
     }
 }

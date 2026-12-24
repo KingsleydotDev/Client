@@ -181,7 +181,7 @@ namespace botlib
 				jb::bots::Install(player_limit::capacity());
 				jb::bots::navgen::RegisterOverlayDvars();
 				bots_ai = dvars::Dvar_RegisterInt("bots_ai",
-					"Bot AI: 0 Project: Consolation's original bots, 1 the ported MW2 bots (bots_skill, ...)",
+					"Bot AI: 0 the original bots (bot_difficulty), 1 the newer bots (bots_skill and the other bots_ settings)",
 					1, 0, 1, game::dvar_flags::none);
 			}, scheduler::main);
 

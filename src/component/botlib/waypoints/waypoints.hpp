@@ -8,10 +8,9 @@ namespace jb::bots::waypoints
         NodeCrouch,
         NodeProne,
         NodeClimb,
-        NodeClaymore,
-        NodeGrenade,
-        NodeJavelin,
     };
+
+    constexpr int fileNodeTypeMax = 6;
 
     struct Node
     {

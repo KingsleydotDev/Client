@@ -13,14 +13,6 @@ namespace jb::bots
         static constexpr float jitterUnits  = 400.0f;
     };
 
-
-    struct SkyScan
-    {
-        static constexpr int   nodesPerFrame = 250;
-        static constexpr float probeLift     = 32.0f;
-        static constexpr float probeReach    = 8000.0f;
-    };
-
     struct SpawnPoint
     {
         float origin[3];
@@ -33,25 +25,14 @@ namespace jb::bots
     static bool hasScannedSpawns = false;
     static char spawnGametype[16] = "";
 
-    static unsigned char skyBits[waypoints::nodeCap / 8 + 1] = {};
-    static int skyNextNode = 0;
-    static int skyNodeCount = 0;
-    static bool hasSky = false;
-
 
     static const char* SpawnPrefixFor(Gametype gametype)
     {
         switch (gametype)
         {
-        case GametypeWar:
+        case GametypeTdm:
         case GametypeKoth:
             return "mp_tdm_spawn";
-        case GametypeDom:
-            return "mp_dom_spawn";
-        case GametypeCtf:
-            return "mp_ctf_spawn";
-        case GametypeSab:
-            return "mp_sab_spawn";
         default:
             return nullptr;
         }
@@ -104,64 +85,6 @@ namespace jb::bots
     }
 
 
-    static bool IsUnderOpenSky(const float* point)
-    {
-        const float start[3] = { point[0], point[1], point[2] + SkyScan::probeLift };
-        const float end[3] = { point[0], point[1], point[2] + SkyScan::probeReach };
-        const Bounds bounds = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } };
-        const IgnoreEntParams ignore = { -1, -1, false, false, false, false };
-        trace_t trace = {};
-        SV_Trace(&trace, start, end, &bounds, &ignore, maskSight, 0, nullptr, 1);
-        if (trace.fraction >= 1.0f)
-        {
-            return true;
-        }
-        return (trace.surfaceFlags & surfaceSky) != 0;
-    }
-
-
-    static void StepSky()
-    {
-        if (hasSky || !waypoints::IsLoaded())
-        {
-            return;
-        }
-        if (skyNextNode == 0)
-        {
-            skyNodeCount = waypoints::Count();
-            std::memset(skyBits, 0, sizeof(skyBits));
-        }
-        int done = 0;
-        while (skyNextNode < skyNodeCount && done < SkyScan::nodesPerFrame)
-        {
-            const int node = skyNextNode;
-            ++skyNextNode;
-            if (waypoints::ChildCount(node) == 0)
-            {
-                continue;
-            }
-            ++done;
-            if (IsUnderOpenSky(waypoints::Origin(node)))
-            {
-                skyBits[node >> 3] = static_cast<unsigned char>(skyBits[node >> 3] | (1 << (node & 7)));
-            }
-        }
-        if (skyNextNode >= skyNodeCount)
-        {
-            hasSky = true;
-            int open = 0;
-            for (int node = 0; node < skyNodeCount; ++node)
-            {
-                if ((skyBits[node >> 3] & (1 << (node & 7))) != 0)
-                {
-                    ++open;
-                }
-            }
-            BotLog("mapinfo: %d of %d nodes under open sky", open, skyNodeCount);
-        }
-    }
-
-
     void RefreshMapInfo()
     {
         if (std::strcmp(spawnGametype, GametypeName()) != 0)
@@ -174,7 +97,6 @@ namespace jb::bots
         {
             ScanSpawns();
         }
-        StepSky();
     }
 
 
@@ -183,25 +105,6 @@ namespace jb::bots
         spawnCount = 0;
         hasScannedSpawns = false;
         spawnGametype[0] = 0;
-        skyNextNode = 0;
-        skyNodeCount = 0;
-        hasSky = false;
-    }
-
-
-    bool HasSkyInfo()
-    {
-        return hasSky;
-    }
-
-
-    bool IsNodeUnderSky(int node)
-    {
-        if (!hasSky || node < 0 || node >= skyNodeCount)
-        {
-            return false;
-        }
-        return (skyBits[node >> 3] & (1 << (node & 7))) != 0;
     }
 
 

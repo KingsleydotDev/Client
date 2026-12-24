@@ -74,15 +74,9 @@ namespace jb::bots::navgen
         return false;
     }
 
-    static bool IsHurtEntity(const char* classname, const char* targetname)
+    static bool IsHurtEntity(const char* classname)
     {
-        if (std::strcmp(classname, "trigger_hurt") == 0)
-        {
-            return true;
-        }
-        return std::strcmp(targetname, "minefield") == 0
-            || std::strcmp(targetname, "minefield_click") == 0
-            || std::strcmp(targetname, "radiation") == 0;
+        return std::strcmp(classname, "trigger_hurt") == 0;
     }
 
     static bool IsDynamicSolid(const gentity_s* entity, const char* classname)
@@ -100,8 +94,7 @@ namespace jb::bots::navgen
         {
             return false;
         }
-        return StartsWith(classname, "misc_turret")
-            || std::strcmp(classname, "script_model") == 0;
+        return std::strcmp(classname, "script_model") == 0;
     }
 
 
@@ -339,7 +332,7 @@ namespace jb::bots::navgen
             const float* absMin = entity->r.absmin;
             const float* absMax = entity->r.absmax;
 
-            if (IsHurtEntity(classname, targetname) && hurtVolumeCount < WorldLimits::hurtVolumes)
+            if (IsHurtEntity(classname) && hurtVolumeCount < WorldLimits::hurtVolumes)
             {
                 HurtVolume& volume = hurtVolumes[hurtVolumeCount++];
                 for (int axis = 0; axis < 3; ++axis)

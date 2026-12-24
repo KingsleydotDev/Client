@@ -7,6 +7,8 @@
 #include "player_limit.hpp"
 
 #include <utils/hook.hpp>
+#include <utils/io.hpp>
+#include <utils/nt.hpp>
 
 // Lets sv_maxclients of jb_mp_s.dll 1.1 go up to 63 (default 12, as before).
 // Per-client arrays move to larger blocks; the DLL's own
@@ -195,6 +197,31 @@ namespace player_limit
 		return { 0, 0 };
 	}
 
+	static std::string stock_module{};
+
+	static void load_stock_module()
+	{
+		const utils::nt::library module(reinterpret_cast<HMODULE>(game::game_offset(0x10000000)));
+		if (!utils::io::read_file(module.get_path(), &stock_module) || stock_module.empty())
+			throw std::runtime_error("player_limit: jb_mp_s.dll could not be read");
+	}
+
+	static std::uint32_t stock_value(const IMAGE_NT_HEADERS32* nt, const std::uint32_t rva)
+	{
+		const auto* const sections = IMAGE_FIRST_SECTION(nt);
+		for (std::uint32_t i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+		{
+			const auto offset = rva - sections[i].VirtualAddress;
+			if (rva < sections[i].VirtualAddress || offset >= sections[i].SizeOfRawData) continue;
+			const auto at = static_cast<std::size_t>(sections[i].PointerToRawData) + offset;
+			if (at + sizeof(std::uint32_t) > stock_module.size()) break;
+			std::uint32_t value{};
+			std::memcpy(&value, stock_module.data() + at, sizeof(value));
+			return value;
+		}
+		throw std::runtime_error("player_limit: reference outside jb_mp_s.dll");
+	}
+
 	struct range { std::uint32_t begin; std::uint32_t size; std::uint8_t* target; };
 
 	static void move_ranges(const std::vector<range>& ranges)
@@ -211,13 +238,15 @@ namespace player_limit
 			for (std::uint32_t i = 0; i < (block->SizeOfBlock - sizeof(*block)) / 2; ++i)
 			{
 				if (entries[i] >> 12 != IMAGE_REL_BASED_HIGHLOW) continue;
-				const auto place = reinterpret_cast<std::uintptr_t>(base) + block->VirtualAddress + (entries[i] & 0xFFF);
-				const auto value = read32(place);
+				const auto rva = block->VirtualAddress + (entries[i] & 0xFFF);
+				const auto place = reinterpret_cast<std::uintptr_t>(base) + rva;
+				const auto value = stock_value(nt, rva);
+				if (read32(place) != static_cast<std::uint32_t>(game::game_offset(value))) continue;
 				if (std::any_of(std::begin(foreign_ends), std::end(foreign_ends), [&](const std::uint32_t site)
 					{ return place - game::game_offset(site) < 8; })) continue;
 				for (std::size_t r = 0; r < ranges.size(); ++r)
 				{
-					const auto begin = static_cast<std::uint32_t>(game::game_offset(ranges[r].begin));
+					const auto begin = ranges[r].begin;
 					if (value - begin >= ranges[r].size) continue;
 					utils::hook::set<std::uint32_t>(place, reinterpret_cast<std::uint32_t>(ranges[r].target) + value - begin);
 					++counts[r];
@@ -226,6 +255,7 @@ namespace player_limit
 			}
 			at += block->SizeOfBlock;
 		}
+		std::string().swap(stock_module);
 		for (std::size_t r = 0; r < ranges.size(); ++r)
 			console::info("player_limit: %08X moved, %u references\n", ranges[r].begin, counts[r]);
 	}
@@ -472,6 +502,7 @@ namespace player_limit
 
 	static void reserve_blocks()
 	{
+		load_stock_module();
 		new_cgame_bgs = reserve(cgame_bgs_bytes);
 		new_clients = reserve(limit * client_size);
 		new_server_bgs = reserve(client_info_offset + limit * client_info_size);

@@ -224,7 +224,7 @@ namespace jb::bots
             input.buttons |= cmdButtonCrouch;
             break;
         case waypoints::NodeProne:
-            input.buttons |= cmdButtonProne;
+            input.buttons |= tuning.prone != 0 ? cmdButtonProne : cmdButtonCrouch;
             break;
         case waypoints::NodeClimb:
             input.buttons |= cmdButtonUp;
@@ -555,7 +555,7 @@ namespace jb::bots
         {
             if (now >= bot.sprintWindowEndTime)
             {
-                bot.wantSprint = RollPercent(Sprint::knifePercent);
+                bot.wantSprint = RollPercent(Sprint::meleePercent);
                 bot.sprintWindowEndTime = now + IrandMs(Sprint::windowMinMs, Sprint::windowMaxMs);
             }
             return bot.wantSprint;

@@ -69,7 +69,6 @@ namespace jb::bots
         signed char forward;
         signed char right;
         unsigned short weapon;
-        unsigned short altWeapon;
         unsigned short offhandWeapon;
         float angles[3];
         float meleeYaw;
@@ -91,7 +90,6 @@ namespace jb::bots
         TaskFollow,
         TaskCapture,
         TaskDefend,
-        TaskPlant,
         TaskDefuse,
         TaskPickup,
         TaskKindCount,
@@ -152,7 +150,7 @@ namespace jb::bots
         Identity identity;
         unsigned short lastHeldWeapon;
         unsigned short lastAskedWeapon;
-        bool knifeForced;
+        bool meleeForced;
 
         int skillIndex;
         int baseSkillIndex;
@@ -377,14 +375,11 @@ namespace jb::bots
         int useRetryTime;
         int objectiveCheckTime;
         int pickupCheckTime;
-        int crateCheckTime;
         int grenadeEvadeLogTime;
         int pickupAvoidEntity;
         int pickupAvoidUntil;
         int pickupAvoidWeapon;
         int pickupAvoidWeaponUntil;
-        int crateAvoidSlot;
-        int crateAvoidUntil;
         int hazardShotEntity = -1;
         int hazardShotUntil;
         int hazardShotCheckTime;
@@ -393,7 +388,6 @@ namespace jb::bots
         int rimHeldFrames;
         int ladderLeaveFrames;
         int switchRollTarget = -2;
-        int killsAtLifeStart;
         int lastEnemySeenTime;
         int moodCheckTime;
         int moodFlags;
@@ -405,16 +399,7 @@ namespace jb::bots
         int equipGiveUpTime;
         bool isEquipmentDone;
         int noobReloadTarget = -2;
-        int humanHoldNode = -1;
-        float humanCrouchShare;
-        float humanProneShare;
         int quickscopeShotTime;
-        int turretEntity = -1;
-        int turretPhase;
-        int turretPhaseTime;
-        int turretUntil;
-        int turretCheckTime;
-        float turretSpot[3];
         int prevClipRounds;
         int reloadGuardUntilTime;
         int prevClipWeapon;
@@ -532,8 +517,6 @@ namespace jb::bots
         bool isWalkingFight;
         float sweepSign;
         bool deathRecorded;
-
-        int ksPhase;
     };
 
 
@@ -556,7 +539,6 @@ namespace jb::bots
         int index;
         int weapClass;
         bool isFullAuto;
-        bool isAkimbo;
         bool hasAmmo;
         int clipRounds;
         float distMulti;
@@ -587,6 +569,7 @@ namespace jb::bots
         int burst;
         int prefire;
         int dropshot;
+        int prone;
         int swap;
         int cover;
         int revenge;
@@ -611,7 +594,6 @@ namespace jb::bots
         int jumpshot;
         int hop;
         int weaponSwitch;
-        int humanHolds;
         int moods;
     };
 
@@ -703,12 +685,9 @@ namespace jb::bots
     void ResetOpening();
     bool IsOpening(int now);
 
-    void LoadHumanHolds(const char* mapName);
     void NoteKill(int victim, int killer, int weapon);
     void RefreshMapInfo();
     void ForgetMapInfo();
     void ScanHazards();
     void ForgetHazards();
-    void SweepRadar();
-    bool WantsTurretUse(int clientNum);
 }

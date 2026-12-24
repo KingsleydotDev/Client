@@ -114,6 +114,7 @@ namespace jb::bots
         static constexpr int   carrierMs         = 20000;
         static constexpr int   captureStayMs     = 30000;
         static constexpr float captureTouchUnits = 64.0f;
+        static constexpr int   bondPlayerType    = 6;
     };
 
     struct UseTask
@@ -134,16 +135,6 @@ namespace jb::bots
         static constexpr float itemTouchUnits = 12.0f;
         static constexpr int   swapPressMs    = 600;
         static constexpr float swapReachUnits = 48.0f;
-    };
-
-    struct Crate
-    {
-        static constexpr int   checkMs    = 1000;
-        static constexpr int   stayMs     = 8000;
-        static constexpr int   holdMs     = 4500;
-        static constexpr float seekUnits  = 1500.0f;
-        static constexpr float stealUnits = 800.0f;
-        static constexpr float reachUnits = 40.0f;
     };
 
     struct SpawnPush

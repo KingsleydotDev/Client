@@ -18,10 +18,6 @@ namespace jb
         entityTypeItem = 4,
         entityTypeMissile = 5,
         entityTypeScriptMover = 7,
-        entityTypeTurret = 12,
-        entityTypeHelicopter = 13,
-        entityTypePlane = 14,
-        entityTypeVehicle = 15,
         entityTypeTrigger = 20,
     };
 
@@ -133,16 +129,9 @@ namespace jb
         int pinTime;
     };
 
-    struct LerpEntityStateVehicle
-    {
-        char pad0[0x18];
-        int team;
-    };
-
     union LerpEntityStateTypeUnion
     {
         LerpEntityStateMissile missile;
-        LerpEntityStateVehicle vehicle;
         char pad[0x2C];
     };
 
@@ -199,7 +188,6 @@ namespace jb
     static_assert(offsetof(entityState_s, lerp.apos.trBase) == 0x3C);
     static_assert(offsetof(entityState_s, lerp.u.missile.launchTime) == 0x54);
     static_assert(offsetof(entityState_s, lerp.u.missile.fuseTime) == 0x58);
-    static_assert(offsetof(entityState_s, lerp.u.vehicle.team) == 0x6C);
     static_assert(offsetof(entityState_s, lerp.useCount) == 0x80);
     static_assert(offsetof(entityState_s, time2) == 0x84);
     static_assert(offsetof(entityState_s, otherEntityNum) == 0x88);
@@ -256,9 +244,7 @@ namespace jb
         entityState_s s;
         entityShared_t r;
         gclient_s* client;
-        TurretInfo* pTurretInfo;
-        void* pad0;
-        void* vehicle;
+        char pad0[12];
         unsigned char physicsObject;
         unsigned char takedamage;
         unsigned char active;
@@ -300,8 +286,6 @@ namespace jb
     static_assert(offsetof(gentity_s, r.currentAngles) == 0x170);
     static_assert(offsetof(gentity_s, r.ownerNum) == 0x17C);
     static_assert(offsetof(gentity_s, client) == 0x184);
-    static_assert(offsetof(gentity_s, pTurretInfo) == 0x188);
-    static_assert(offsetof(gentity_s, vehicle) == 0x190);
     static_assert(offsetof(gentity_s, takedamage) == 0x195);
     static_assert(offsetof(gentity_s, active) == 0x196);
     static_assert(offsetof(gentity_s, model) == 0x198);
@@ -338,10 +322,6 @@ namespace jb
     inline constexpr Ref<unsigned short> scr_const_menuresponse{ 0x11961F26 };
 
     inline constexpr Arr<objective_t> level_objectives{ 0x11A3447C };
-
-    inline constexpr Arr<bool> level_teamHasRadar{ 0x11A3466C };
-
-    inline constexpr Arr<float> cg_refdefViewOrigin{ 0x12A502E8 };
 
     constexpr std::uintptr_t G_RunFrame = 0x101AC360;
     constexpr std::uintptr_t player_die = 0x10170730;

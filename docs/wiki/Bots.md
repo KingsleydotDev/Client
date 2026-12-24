@@ -2,7 +2,7 @@
 
 Project: Consolation includes basic multiplayer bot support.
 
-Bots are still experimental and still pretty dumb sometimes, but they are more capable than the stock placeholder-style behavior.
+There are two bot AIs, picked with `bots_ai`. Both are experimental.
 
 ## Main Command
 
@@ -14,15 +14,6 @@ Examples:
 - `addbot`
 - `addbot 6`
 
-## What They Do Better
-
-- pick targets and remember them for a short time
-- avoid obviously targeting teammates
-- use basic visibility checks before firing
-- crouch, sprint, strafe, and melee in some situations
-- try to recover when stuck
-- look for simple cover offsets during combat
-
 ## Names
 
 Bot names are loaded from:
@@ -32,12 +23,30 @@ Bot names are loaded from:
 One name per line, read when the game starts. If the file is missing, it is created with a default list of names.
 Both bot AIs use this file.
 
-## Related Dvar
+## `bots_ai`
 
-### `bots_ai`
+`1` (default) uses the newer bot AI, `0` uses the original one.
 
-`1` (default) uses the newer bot AI, `0` uses the original one. `bot_difficulty` only affects the
-original AI; the newer one uses `bots_skill`.
+## The Newer Bot AI (`bots_ai 1`)
+
+- Walks a waypoint graph of the map. If a map has no graph, or a stale one, it is generated when bots join
+  (`bots_autogen 1`). Graphs are stored in `consolation/Bots/Waypoints`.
+- Every bot gets a skill level, a play style with a matching loadout, and a ping of its own.
+- `sv_bots_fill <count>` keeps that many players in the match in total, with bots making up the difference.
+
+| Dvar | Default | Purpose |
+| :--- | :--- | :--- |
+| `bots_skill` | `5` | `0` mixed, `1` worst to `7` best, `8` adaptive, `9` random, `10` adaptive hard |
+| `bots_class` | `0` | `0` mixed play styles, `1`–`12` gives every bot that one |
+| `bots_type` | `1` | `1` bots go looking for enemies, `0` they roam the map |
+| `bots_prone` | `0` | `1` lets bots go prone and drop shot |
+| `bots_freeze` | `0` | `1` holds the bots still |
+| `bots_settings` | `0` | `1` loads the settings file, `2` writes the live values to it |
+
+All `bots_` settings are kept in `consolation/Bots/botsettings.txt`, each with a description of what it does.
+The file is created on first launch and read every time the game starts.
+
+## The Original Bot AI (`bots_ai 0`)
 
 ### `bot_difficulty`
 
@@ -54,8 +63,7 @@ No cheats or bot respawn are required. It does not change bot health.
 Use `bot_difficulty 0` for the gentlest setting. Easy and Regular do not
 aim down sights; aim error varies over time rather than locking onto an exact
 point. Selecting a different visible enemy restarts the reaction timer.
-Melee also uses reaction/burst timing. These are custom combat policies,
-not restored native QoS difficulty levels.
+Melee also uses reaction/burst timing.
 
 ### `bot_maxHealth`
 
@@ -77,30 +85,14 @@ Bots take exactly the weapon's damage multiplied by its hit-location value.
 QoS's hidden reductions for cover, the extra-health perk and class resistance
 still apply to players, but no longer to bots.
 
-## Notes
+### Behavior
 
-Target selection adapts threat/sight separation and close-target retention from
-KisakBlack's Combat Training source, using QoS's own trace helper and client
-layouts rather than BO1 bindings. Candidate visibility is reused for up to
-150 ms, invalidated by significant observer/target movement, and limited to
-2800 world units. The selected enemy is checked freshly before firing; both
-pitch and yaw must be aligned. Bots favor keeping close visible enemies and
-only investigate hidden enemies from remembered sightings or recent gunfire,
-instead of automatically pursuing every unseen player.
+Candidate visibility is reused for up to 150 ms, dropped early when the bot or
+the target moves far enough, and limited to 2800 world units. The selected enemy
+is checked again before firing, and both pitch and yaw must be aligned. Bots keep
+close visible enemies and only look for hidden ones from remembered sightings or
+recent gunfire.
 
-This is not a complete Combat Training port: BO1 navigation, damage-threat
-callbacks and the full perception/weapon subsystem are not implemented here.
-
-Combat commands compensate for native spawn angle offsets and check actual
-view angles before firing. Bots stop sprinting when engaging within firing
-range. Difficulty-dependent fire bursts and releases allow semi-automatic
-weapons to retrigger; the native `sv_botsPressAttackBtn` gate also disables
-close-range melee. This timing policy adapts KisakBlack's fire-delay approach,
-but does not import BO1 weapon definitions or ammo-management logic.
-
-Health synchronization caps both entity health and QoS's actual player-state
-health stat, and updates its persistent and replicated maximum-health fields.
-
-- Bots are mainly intended for testing, casual play, and local experimentation right now.
-- They are not a replacement for polished single-player-style AI.
-- Some maps, modes, or edge cases may still expose rough behavior.
+Bots stop sprinting when engaging within firing range. Fire bursts and releases
+let semi-automatic weapons fire again. `sv_botsPressAttackBtn 0` also disables
+close-range melee.

@@ -144,7 +144,7 @@ namespace jb::bots
         static constexpr float prone        = 11.0f;
         static constexpr float ducked       = 40.0f;
         static constexpr float stand        = 60.0f;
-        static constexpr float proneEyeRise = 12.0f;
+        static constexpr float proneEyeRise = 11.0f;
     };
 
     struct Health
@@ -235,14 +235,15 @@ namespace jb::bots
 
     struct Melee
     {
-        static constexpr float rangeSq                 = 64.0f * 64.0f;
+        static constexpr float rangeSq                 = 90.0f * 90.0f;
         static constexpr int   chancePercent           = 40;
         static constexpr int   gapMinMs                = 900;
         static constexpr int   gapMaxMs                = 1400;
         static constexpr int   gapSkillMs              = 50;
-        static constexpr float knifeLungeSq            = 110.0f * 110.0f;
-        static constexpr float knifeChargeRangeSq      = 700.0f * 700.0f;
-        static constexpr float knifeSprintRangeSq      = 250.0f * 250.0f;
+        static constexpr float chargeMinSq             = 64.0f * 64.0f;
+        static constexpr float lungeRangeSq            = 128.0f * 128.0f;
+        static constexpr float chaseRangeSq            = 700.0f * 700.0f;
+        static constexpr float chaseSprintRangeSq      = 250.0f * 250.0f;
         static constexpr int   rushSprintAggressionMin = 45;
         static constexpr int   chargeStallLimit        = 20;
         static constexpr int   chargeRouteMs           = 4000;
@@ -314,6 +315,7 @@ namespace jb::bots
         static constexpr int   cancelDelayMinMs = 50;
         static constexpr int   cancelDelayMaxMs = 300;
         static constexpr int   topUpRounds      = 18;
+        static constexpr float fasterReloadShare = 0.5625f;
         static constexpr float lowClipShare     = 0.3f;
         static constexpr int   lowClipSniper    = 3;
         static constexpr int   lowClipPistol    = 5;
@@ -380,6 +382,7 @@ namespace jb::bots
         static constexpr float sightUnits        = 384.0f;
         static constexpr int   blockedMs         = 2000;
         static constexpr float gravityUnits      = 800.0f;
+        static constexpr int   solveSteps        = 3;
         static constexpr float sightedRangeSq    = 800.0f * 800.0f;
         static constexpr int   sightedPerMille   = 3;
         static constexpr float sightedMaxSpeedSq = 60.0f * 60.0f;
@@ -416,7 +419,8 @@ namespace jb::bots
         static constexpr int   minHoldLeftMs = 3000;
         static constexpr int   turnFrames    = 14;
         static constexpr int   pressFrames   = 4;
-        static constexpr float plantPitchDeg = 45.0f;
+        static constexpr float plantPitchDeg = 5.0f;
+        static constexpr float plantUnits    = 275.0f;
         static constexpr int   giveUpMs      = 2000;
     };
 

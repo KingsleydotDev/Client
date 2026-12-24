@@ -8,9 +8,8 @@ namespace jb::bots
 {
     struct HazardLimits
     {
-        static constexpr int hazards    = 96;
-        static constexpr int smokes     = 16;
-        static constexpr int mapTurrets = 16;
+        static constexpr int hazards = 96;
+        static constexpr int smokes  = 16;
     };
 
     struct GrenadeDanger
@@ -38,8 +37,8 @@ namespace jb::bots
 
     struct SmokeCloud
     {
-        static constexpr int   lifeMs = 12000;
-        static constexpr float radius = 190.0f;
+        static constexpr int   lifeMs = 30000;
+        static constexpr float radius = 250.0f;
     };
 
     struct ExplosiveTarget
@@ -83,37 +82,11 @@ namespace jb::bots
     static float hazardHeat[BotLimits::teams][waypoints::nodeCap] = {};
     static bool hasHazardHeat[BotLimits::teams] = {};
     static int heatBuiltTime = 0;
-    static MapTurret mapTurrets[HazardLimits::mapTurrets] = {};
-    static int mapTurretCount = 0;
 
 
     static bool HasPrefix(const char* name, const char* prefix)
     {
         return name && _strnicmp(name, prefix, std::strlen(prefix)) == 0;
-    }
-
-
-    static void NoteMapTurret(int number, const gentity_s* entity, const TurretInfo* turretInfo)
-    {
-        if (mapTurretCount >= HazardLimits::mapTurrets)
-        {
-            return;
-        }
-        MapTurret& turret = mapTurrets[mapTurretCount];
-        turret.entity = number;
-        const float* origin = entity->r.currentOrigin;
-        turret.origin[0] = origin[0];
-        turret.origin[1] = origin[1];
-        turret.origin[2] = origin[2];
-        const float* angles = entity->r.currentAngles;
-        const float rightArc = turretInfo->arcmin[1];
-        const float leftArc = turretInfo->arcmax[1];
-        turret.centerYaw = angles[1] + (rightArc + leftArc) * 0.5f;
-        turret.halfArcDeg = (std::fabs(rightArc) + std::fabs(leftArc)) * 0.5f;
-        const bool isUsable = (entity->r.contents & turretUsableBit) != 0;
-        const bool isTaken = entity->active != 0;
-        turret.isFree = isUsable && !isTaken;
-        ++mapTurretCount;
     }
 
 
@@ -128,11 +101,11 @@ namespace jb::bots
     }
 
 
-    static void NoteSmoke(int entity, const float* origin, int explodeTime)
+    static void NoteSmoke(int entity, const float* origin, int explodeTime, int now)
     {
         for (int i = 0; i < smokeCount; ++i)
         {
-            if (smokes[i].entity == entity)
+            if (smokes[i].entity == entity && smokes[i].startTime + serverFrameMs * 2 >= now)
             {
                 smokes[i].origin[0] = origin[0];
                 smokes[i].origin[1] = origin[1];
@@ -269,7 +242,7 @@ namespace jb::bots
             for (int i = 0; i < hazardCount; ++i)
             {
                 const Hazard& hazard = hazards[i];
-                if (hazard.kind == HazardGrenade || knownUntil[team][hazard.entity] < now || !IsHostileTo(hazard, team, -1))
+                if (hazard.kind == HazardGrenade || knownUntil[team][hazard.entity] < now)
                 {
                     continue;
                 }
@@ -283,7 +256,6 @@ namespace jb::bots
     {
         const int now = ServerTimeMs();
         hazardCount = 0;
-        mapTurretCount = 0;
         const gentity_s* entities = g_entities;
         for (int number = 0; number < gentityMaxEntities; ++number)
         {
@@ -316,20 +288,7 @@ namespace jb::bots
                 }
                 else if (HasPrefix(name, "smoke_grenade"))
                 {
-                    NoteSmoke(number, entity->r.currentOrigin, explodeTime);
-                }
-            }
-            else if (entity->pTurretInfo)
-            {
-                const unsigned short classId = entity->classname;
-                const char* classname = nullptr;
-                if (classId)
-                {
-                    classname = SL_ConvertToString(classId);
-                }
-                if (classname && std::strcmp(classname, "misc_turret") == 0)
-                {
-                    NoteMapTurret(number, entity, entity->pTurretInfo);
+                    NoteSmoke(number, entity->r.currentOrigin, explodeTime, now);
                 }
             }
             if (kind < 0 || hazardCount >= HazardLimits::hazards)
@@ -496,43 +455,6 @@ namespace jb::bots
             }
         }
         return false;
-    }
-
-
-    bool TryGetMapTurret(int entity, MapTurret* out)
-    {
-        for (int i = 0; i < mapTurretCount; ++i)
-        {
-            if (mapTurrets[i].entity == entity)
-            {
-                *out = mapTurrets[i];
-                return true;
-            }
-        }
-        return false;
-    }
-
-
-    bool TryGetNearestFreeTurret(const float* feet, float maxUnits, MapTurret* out)
-    {
-        bool isFound = false;
-        float bestSq = maxUnits * maxUnits;
-        for (int i = 0; i < mapTurretCount; ++i)
-        {
-            const MapTurret& turret = mapTurrets[i];
-            if (!turret.isFree)
-            {
-                continue;
-            }
-            const float distanceSq = DistanceSq2D(feet, turret.origin);
-            if (distanceSq < bestSq)
-            {
-                bestSq = distanceSq;
-                *out = turret;
-                isFound = true;
-            }
-        }
-        return isFound;
     }
 
 

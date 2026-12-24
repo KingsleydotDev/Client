@@ -12,7 +12,6 @@ namespace jb
     struct gclient_s;
     struct gentity_s;
     struct playerState_s;
-    struct TurretInfo;
 
     enum CmdButton : int
     {
@@ -28,7 +27,6 @@ namespace jb
         cmdButtonAds = 0x800,
         cmdButtonFrag = 0x4000,
         cmdButtonSpecial = 0x8000,
-        cmdButtonSelectLocation = 0x10000,
         cmdButtonBreath = 0x2000,
     };
 
@@ -59,7 +57,7 @@ namespace jb
         signed char forwardmove;
         char pad2;
         signed char rightmove;
-        unsigned char loadoutClass;
+        unsigned char playerType;
         char pad3[4];
         float meleeChargeYaw;
         unsigned char meleeChargeDist;
@@ -70,7 +68,7 @@ namespace jb
     static_assert(offsetof(usercmd_s, angles) == 0x10);
     static_assert(offsetof(usercmd_s, forwardmove) == 0x1C);
     static_assert(offsetof(usercmd_s, rightmove) == 0x1E);
-    static_assert(offsetof(usercmd_s, loadoutClass) == 0x1F);
+    static_assert(offsetof(usercmd_s, playerType) == 0x1F);
     static_assert(offsetof(usercmd_s, meleeChargeYaw) == 0x24);
     static_assert(offsetof(usercmd_s, meleeChargeDist) == 0x28);
     static_assert(sizeof(usercmd_s) == 0x2C);

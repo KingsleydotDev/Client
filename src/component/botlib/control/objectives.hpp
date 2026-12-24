@@ -6,17 +6,11 @@ namespace jb::bots
     {
         GametypeUnknown = 0,
         GametypeDm,
-        GametypeWar,
-        GametypeDom,
-        GametypeSd,
-        GametypeSab,
-        GametypeCtf,
+        GametypeTdm,
         GametypeKoth,
-        GametypeDd,
-        GametypeOneflag,
-        GametypeArena,
-        GametypeGtnw,
-        GametypeVip,
+        GametypeAs,
+        GametypeBe,
+        GametypeOs,
         GametypeVs,
         GametypeCount,
     };
@@ -26,12 +20,9 @@ namespace jb::bots
         RoleNone = 0,
         RoleCapture,
         RoleDefend,
-        RolePlant,
         RoleDefuse,
         RolePickup,
-        RoleEscort,
         RoleKill,
-        RoleCrate,
         RoleCount,
     };
 
@@ -40,8 +31,6 @@ namespace jb::bots
         int slot;
         int role;
         char label;
-        bool isFlag;
-        bool isOwn;
         float origin[3];
         int carrier;
         int node;
@@ -57,15 +46,11 @@ namespace jb::bots
 
     bool IsObjectiveMode();
     bool IsTeamBased();
-    bool IsBombMode();
 
     int ObjectiveCount(int team);
     const ObjectivePoint& ObjectiveAt(int team, int index);
     const ObjectivePoint* FindObjective(int team, int slot);
-    const ObjectivePoint* CarriedObjective(int team, int clientNum);
     bool TryGetCompassCarrier(int team, int clientNum, float* outFeet);
-    bool HasSingleBomb(int team);
-    bool TryGetHomeBase(int team, float* out);
 
     bool IsInsideUseTrigger(int trigger, const float* feet);
     bool TryGetUseTriggerCentre(int trigger, float* out);

@@ -7,6 +7,4 @@ namespace jb::bots
     const char* BuildClassResponse(int clientNum);
 
     bool TryWriteLoadout(int clientNum, const Loadout& loadout);
-
-    void ClearPlayerData(int clientNum);
 }

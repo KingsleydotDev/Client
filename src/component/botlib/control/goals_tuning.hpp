@@ -24,6 +24,7 @@ namespace jb::bots
         static constexpr float maxUnits      = 3000.0f;
         static constexpr float replanMoveSq  = 900.0f * 900.0f;
         static constexpr int   shotMemoryMs  = 8000;
+        static constexpr float shotFuzzUnits = 150.0f;
         static constexpr float driftMaxUnits = 500.0f;
         static constexpr int   driftFullMs   = 20000;
         static constexpr float dryRangeSq    = 300.0f * 300.0f;
@@ -44,13 +45,6 @@ namespace jb::bots
     {
         static constexpr int   memoryMs = 20000;
         static constexpr float rangeSq  = 1200.0f * 1200.0f;
-    };
-
-    struct Radar
-    {
-        static constexpr int   sweepMs   = 2500;
-        static constexpr int   logGapMs  = 10000;
-        static constexpr float fuzzUnits = 150.0f;
     };
 
     struct Roam

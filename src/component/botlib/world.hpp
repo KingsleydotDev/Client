@@ -17,7 +17,6 @@ namespace jb
         contentsMissileClip = 0x80,
         contentsAiNoSight = 0x1000,
         contentsPlayerClip = 0x10000,
-        turretUsableBit = 0x200000,
         contentsMantle = 0x1000000,
     };
 
@@ -31,7 +30,6 @@ namespace jb
 
     enum SurfaceFlag : int
     {
-        surfaceSky = 0x4,
         surfLadder = 0x8,
         surfMantle = 0x2000000,
     };
@@ -206,8 +204,6 @@ namespace jb
     static_assert(sizeof(clipMap_t) == 0x144);
 
     inline clipMap_t& Get_cm() { return *reinterpret_cast<clipMap_t*>(Resolve(0x1080DB68)); }
-
-    inline constexpr Ref<dvar_t*> perk_bulletPenetrationMultiplier{ 0x118ECBCC };
 
     inline constexpr Ref<dvar_t*> bullet_penetration_enabled{ 0x10752C5C };
 

@@ -373,11 +373,18 @@ namespace jb::bots
         {
             reloadMs = weapon.stats.reloadEmptyTimeMs;
         }
-        if (loadout.perk1 && HasSubstring(loadout.perk1, "fastreload"))
+        if (HasGadget(loadout, "specialty_faster_reload"))
         {
-            reloadMs /= 2;
+            reloadMs = static_cast<int>(static_cast<float>(reloadMs) * Reload::fasterReloadShare);
         }
         return reloadMs + Reload::marginMs;
+    }
+
+
+    static bool IsBoltAction(int weaponIndex)
+    {
+        const WeaponDef* weaponDef = WeaponDefOf(weaponIndex);
+        return weaponDef && weaponDef->bBoltAction != 0;
     }
 
 
@@ -388,8 +395,7 @@ namespace jb::bots
         {
             cycleMs *= weapon.stats.burstRounds > 0 ? weapon.stats.burstRounds : 3;
         }
-        const WeaponDef* weaponDef = WeaponDefOf(weapon.index);
-        if (weaponDef && weaponDef->bBoltAction)
+        if (IsBoltAction(weapon.index))
         {
             cycleMs += weapon.stats.rechamberTimeMs;
         }
@@ -668,22 +674,22 @@ namespace jb::bots
         const PlayerView self = ReadPlayerView(clientNum);
         const playerState_s* playerState = PlayerStateOf(clientNum);
         const WeaponInfo selfWeapon = ReadWeapon(playerState);
-        const bool knifeForced = selfWeapon.index != 0 && IsDryGun(playerState, selfWeapon.index)
+        const bool meleeForced = selfWeapon.index != 0 && IsDryGun(playerState, selfWeapon.index)
             && FindSecondGun(playerState, static_cast<unsigned short>(selfWeapon.index)) == 0;
-        if (knifeForced != bot.knifeForced)
+        if (meleeForced != bot.meleeForced)
         {
-            bot.knifeForced = knifeForced;
-            if (knifeForced)
+            bot.meleeForced = meleeForced;
+            if (meleeForced)
             {
-                BotLog("knife client %d goes knife only: %s has no rounds left", clientNum, BG_GetWeaponName(selfWeapon.index));
+                BotLog("melee client %d goes melee only: %s has no rounds left", clientNum, BG_GetWeaponName(selfWeapon.index));
             }
             else
             {
-                BotLog("knife client %d has rounds again", clientNum);
+                BotLog("melee client %d has rounds again", clientNum);
             }
         }
         Personality personality = bot.personality;
-        if (knifeForced)
+        if (meleeForced)
         {
             personality.isMeleeOnly = true;
         }
@@ -832,11 +838,6 @@ namespace jb::bots
             bot.flinchPending = false;
             if (FinishThrow(clientNum, self, playerState, input))
             {
-                return;
-            }
-            if (RunTurret(clientNum, self, input, now))
-            {
-                bot.aiMode = "turret";
                 return;
             }
             if (RunHazardShot(clientNum, self, selfWeapon, personality, input, now))
@@ -1158,15 +1159,31 @@ namespace jb::bots
         const float speed = weaponDef
             ? static_cast<float>(weaponDef->iProjectileSpeed)
             : 0.0f;
+        const float speedUp = weaponDef
+            ? static_cast<float>(weaponDef->iProjectileSpeedUp)
+            : 0.0f;
         if (speed > 1.0f && range > 1.0f)
         {
             const float speedSq = speed * speed;
-            const float discriminant = speedSq * speedSq
-                - Grenade::gravityUnits * (Grenade::gravityUnits * range * range + 2.0f * dz * speedSq);
-            if (discriminant >= 0.0f)
+            float flightSec = range / speed;
+            bool isSolved = false;
+            float solvedRad = 0.0f;
+            for (int step = 0; step < Grenade::solveSteps; ++step)
             {
-                const float solved = std::atan((speedSq - std::sqrt(discriminant)) / (Grenade::gravityUnits * range)) * radToDeg;
-                pitchUpDeg = solved + Flrand(Grenade::liftMinDeg, Grenade::liftMaxDeg);
+                const float rise = dz - speedUp * flightSec;
+                const float discriminant = speedSq * speedSq
+                    - Grenade::gravityUnits * (Grenade::gravityUnits * range * range + 2.0f * rise * speedSq);
+                isSolved = discriminant >= 0.0f;
+                if (!isSolved)
+                {
+                    break;
+                }
+                solvedRad = std::atan((speedSq - std::sqrt(discriminant)) / (Grenade::gravityUnits * range));
+                flightSec = range / (speed * std::cos(solvedRad));
+            }
+            if (isSolved)
+            {
+                pitchUpDeg = solvedRad * radToDeg + Flrand(Grenade::liftMinDeg, Grenade::liftMaxDeg);
             }
         }
         *outPitch = -pitchUpDeg;
@@ -1388,7 +1405,7 @@ namespace jb::bots
         BotState& b = bots[clientNum];
         if (tuning.useGrenades == 0 || now < b.utilityCheckTime || b.grenadeThrowFrames > 0 || b.tacticalThrowFrames > 0
             || now < b.nextThrowTime || IsUsingObjective(clientNum) || b.swapWeapon
-            || b.turretEntity >= 0 || b.equipFrames > 0 || personality.isMeleeOnly || tuning.sniperLobby != 0)
+            || b.equipFrames > 0 || personality.isMeleeOnly || tuning.sniperLobby != 0)
         {
             return false;
         }
@@ -1429,7 +1446,7 @@ namespace jb::bots
             point[2] += Throw::pointRise;
             reason = "at a teammate's callout";
         }
-        const bool isObjectiveTask = b.task.kind == TaskCapture || b.task.kind == TaskPlant;
+        const bool isObjectiveTask = b.task.kind == TaskCapture;
         if (!reason && !b.isOpeningThrowDone && isObjectiveTask && now - b.lifeStartTime < Utility::openingThrowMs)
         {
             const float toObjectiveSq = DistanceSq2D(feet, b.task.point);
@@ -1525,7 +1542,8 @@ namespace jb::bots
         b.equipCheckTime = now + Equipment::checkMs;
         const int item = FindEquipment(playerState);
         b.isEquipmentDone = true;
-        if (!item || !RollPercent(ScaleByTrait(Equipment::percent, personality.caution)))
+        if (!item || !RollPercent(ScaleByTrait(Equipment::percent, personality.caution))
+            || !IsViewOpen(clientNum, self, b.task.lookYaw + 180.0f, Equipment::plantUnits))
         {
             return false;
         }
@@ -1748,29 +1766,14 @@ namespace jb::bots
     }
 
 
-    static float WallbangShareFor(int clientNum, const float* eye, int weaponIndex, const float* point)
+    static float WallbangShareFor(const float* eye, int weaponIndex, const float* point)
     {
         const WeaponDef* def = WeaponDefOf(weaponIndex);
         if (!def)
         {
             return 0.0f;
         }
-        const int penetrateType = def->penetrateType;
-        float depthScale = 1.0f;
-        const unsigned int perks = PlayerStateOf(clientNum)->perks[0];
-        if ((perks & psPerkArmorPiercing) != 0)
-        {
-            const dvar_t* dvar = perk_bulletPenetrationMultiplier;
-            if (dvar)
-            {
-                const float multiplier = dvar->current.value;
-                if (multiplier > 0.0f)
-                {
-                    depthScale *= multiplier;
-                }
-            }
-        }
-        return navgen::PenetrationShare(eye, point, penetrateType, depthScale);
+        return navgen::PenetrationShare(eye, point, def->penetrateType, 1.0f);
     }
 
     static bool IsWallbanging(const BotState& bot, int now)
@@ -1808,7 +1811,7 @@ namespace jb::bots
             return;
         }
         const float chest[3] = { bot.lastSeenPos[0], bot.lastSeenPos[1], bot.lastSeenPos[2] - Aim::chestDrop };
-        const float share = WallbangShareFor(clientNum, self.eye, weapon.index, chest);
+        const float share = WallbangShareFor(self.eye, weapon.index, chest);
         if (share >= Wallbang::openShare || navgen::IsRenderBlocked(self.eye, chest))
         {
             BotLog("wallbang client %d holds off client %d: nothing solid between, only drawn cover hides them", clientNum,
@@ -1872,7 +1875,7 @@ namespace jb::bots
         const float fuzz = Flrand(0.0f, HeardWallbang::fuzzUnits);
         const float chest[3] = { heard.eye[0] + std::cos(bearing) * fuzz, heard.eye[1] + std::sin(bearing) * fuzz,
                                  heard.eye[2] - Aim::chestDrop };
-        const float share = WallbangShareFor(clientNum, self.eye, weapon.index, chest);
+        const float share = WallbangShareFor(self.eye, weapon.index, chest);
         if (share >= Wallbang::openShare || navgen::IsRenderBlocked(self.eye, chest))
         {
             return;
@@ -1897,7 +1900,7 @@ namespace jb::bots
         BotState& bot = bots[clientNum];
         const BotSkill& skill = bot.skillRow;
         Personality personality = bot.personality;
-        if (bot.knifeForced)
+        if (bot.meleeForced)
         {
             personality.isMeleeOnly = true;
         }
@@ -2374,7 +2377,7 @@ namespace jb::bots
             }
         }
 
-        if (weapon.index && weapon.hasAmmo && !personality.isMeleeOnly && !personality.isQuickscoper && !personality.isTuber
+        if (weapon.index && weapon.hasAmmo && !personality.isMeleeOnly && !personality.isQuickscoper
             && !personality.holdsSecondary && bot.switchRollTarget != bot.targetClient && !bot.swapWeapon && !bot.swapBackTime
             && bot.yyFrames == 0 && tuning.weaponSwitch != 0)
         {
@@ -2435,7 +2438,7 @@ namespace jb::bots
 
         const bool isQuickscoper = isSniper && personality.isQuickscoper;
 
-        const bool justFired = !isQuickscoper && bot.lastFireTime != 0
+        const bool justFired = !isQuickscoper && IsBoltAction(weapon.index) && bot.lastFireTime != 0
             && (now - bot.lastFireTime) < Sniper::rescopeMs;
 
         const float coneDot = ConeDot(self.eye, aimPos, input.angles[1], input.angles[0]);
@@ -2716,12 +2719,15 @@ namespace jb::bots
             bot.settleFrames = 0;
         }
 
-        const float lungeSq = personality.isMeleeOnly ? Melee::knifeLungeSq : Melee::rangeSq;
+        const float lungeSq = personality.isMeleeOnly ? Melee::lungeRangeSq : Melee::rangeSq;
         if (reacted && now >= bot.meleeNextTime && distanceSq < lungeSq && RollPercent(Melee::chancePercent))
         {
             input.buttons |= cmdButtonMelee;
-            input.meleeYaw = input.angles[1];
-            input.meleeDist = static_cast<unsigned char>(distance < 255.0f ? distance : 255.0f);
+            if (distanceSq >= Melee::chargeMinSq)
+            {
+                input.meleeYaw = input.angles[1];
+                input.meleeDist = static_cast<unsigned char>(distance);
+            }
             bot.meleeNextTime = now + IrandMs(Melee::gapMinMs, Melee::gapMaxMs) - bot.skillIndex * Melee::gapSkillMs;
             BotLog("melee client %d swings at client %d at %.0f", clientNum, bot.targetClient, distance);
         }
@@ -2754,7 +2760,7 @@ namespace jb::bots
         {
             bot.isWalkingFight = false;
         }
-        if (personality.isMeleeOnly && distanceSq < Melee::knifeChargeRangeSq && now >= bot.chargeRouteUntilTime)
+        if (personality.isMeleeOnly && distanceSq < Melee::chaseRangeSq && now >= bot.chargeRouteUntilTime)
         {
             bot.isWalkingFight = false;
         }
@@ -2784,7 +2790,7 @@ namespace jb::bots
             bot.fightStyleUntilTime = now + IrandMs(StyleChoice::minMs, StyleChoice::maxMs);
             const gentity_s* selfEntity = &g_entities[clientNum];
             const int health = selfEntity->health;
-            const bool suitsProne = !isSniper && weapon.weapClass != weapClassSpread && distanceSq > StyleChoice::proneMinRangeSq;
+            const bool suitsProne = tuning.prone != 0 && !isSniper && weapon.weapClass != weapClassSpread && distanceSq > StyleChoice::proneMinRangeSq;
             int strafeWeight = 40;
             int plantWeight = 10 + personality.caution / 4;
             int pushWeight = personality.aggression / 2;
@@ -2935,7 +2941,7 @@ namespace jb::bots
             const bool suits = !isSniper && weapon.weapClass != weapClassSpread;
             const bool suitsJump = suits || (isQuickscoper && distanceSq < Quickscope::jumpRangeSq);
             const int scale = isQuickscoper ? tuning.dropshot / 2 : tuning.dropshot;
-            if (isGrounded && suits && distanceSq < DropShot::rangeSq
+            if (tuning.prone != 0 && isGrounded && suits && distanceSq < DropShot::rangeSq
                 && RollPercent(ScaleByTrait(bot.dropshotPercent * scale / 100, personality.tricks))
                 && CanSeeFromProne(clientNum, self, target))
             {
@@ -3020,7 +3026,7 @@ namespace jb::bots
                 {
                     bot.chargeStallFrames = 0;
                 }
-                if (distanceSq > Melee::knifeSprintRangeSq)
+                if (distanceSq > Melee::chaseSprintRangeSq)
                 {
                     forward = 127;
                     input.buttons |= cmdButtonSprint;

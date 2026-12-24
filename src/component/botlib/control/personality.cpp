@@ -2,6 +2,8 @@
 #include "component/botlib/control/loadouttable.hpp"
 #include "component/botlib/control/state.hpp"
 
+#include <cstring>
+
 namespace jb::bots
 {
     struct PersonalityRoll
@@ -61,12 +63,12 @@ namespace jb::bots
         { "support", 8,
           { 25, 55 }, { 40, 70 }, { 55, 90 }, { 70, 100 }, { 10, 40 }, { 50, 90 }, { 40, 70 }, { 40, 70 },
           { 22, 42 }, 0.6f, 1.0f, 0, 500.0f, 1600.0f, &supportPool },
-        { "tuber", 6,
+        { "grenadier", 6,
           { 40, 70 }, { 30, 60 }, { 20, 50 }, { 20, 50 }, { 10, 40 }, { 70, 100 }, { 40, 70 }, { 30, 60 },
-          { 35, 55 }, 0.8f, 1.1f, 0, 350.0f, 1400.0f, &tuberPool },
-        { "knifer", 6,
+          { 35, 55 }, 0.8f, 1.1f, 0, 350.0f, 1400.0f, &grenadierPool },
+        { "brawler", 6,
           { 85, 100 }, { 0, 15 }, { 20, 50 }, { 10, 40 }, { 50, 90 }, { 30, 70 }, { 50, 80 }, { 20, 50 },
-          { 85, 95 }, 1.5f, 1.5f, 0, 0.0f, 60.0f, &kniferPool },
+          { 85, 95 }, 1.5f, 1.5f, 0, 0.0f, 60.0f, &brawlerPool },
         { "shotgunner", 6,
           { 70, 95 }, { 5, 30 }, { 30, 60 }, { 20, 50 }, { 40, 80 }, { 30, 70 }, { 30, 60 }, { 20, 50 },
           { 55, 72 }, 1.2f, 1.5f, 0, 80.0f, 350.0f, &shotgunnerPool },
@@ -98,7 +100,8 @@ namespace jb::bots
     }
 
 
-    static const NamePick& DrawName(const NamePick* picks, int count)
+    template <typename T>
+    static const T& Draw(const T* picks, int count)
     {
         int total = 0;
         for (int i = 0; i < count; ++i)
@@ -118,83 +121,54 @@ namespace jb::bots
     }
 
 
-    static const WeaponPick& DrawWeapon(const WeaponPick* picks, int count)
+    static const char* DrawAttachment(const WeaponPick& weapon)
     {
-        int total = 0;
-        for (int i = 0; i < count; ++i)
-        {
-            total += picks[i].weight;
-        }
-        int roll = static_cast<int>(NextRand() % static_cast<unsigned int>(total > 0 ? total : 1));
-        for (int i = 0; i < count; ++i)
-        {
-            roll -= picks[i].weight;
-            if (roll < 0)
-            {
-                return picks[i];
-            }
-        }
-        return picks[count - 1];
-    }
-
-
-    static void DrawAttachments(const WeaponPick& weapon, const char** first, const char** second)
-    {
-        *first = "none";
-        *second = "none";
         int count = 0;
-        int total = 0;
-        while (count < 4 && weapon.attachments[count].first)
+        while (count < 4 && weapon.attachments[count].weight > 0)
         {
-            total += weapon.attachments[count].weight;
             ++count;
         }
         if (count == 0)
         {
-            return;
+            return nullptr;
         }
-        int roll = static_cast<int>(NextRand() % static_cast<unsigned int>(total > 0 ? total : 1));
-        const AttachmentPick* pick = &weapon.attachments[count - 1];
-        for (int i = 0; i < count; ++i)
-        {
-            roll -= weapon.attachments[i].weight;
-            if (roll < 0)
-            {
-                pick = &weapon.attachments[i];
-                break;
-            }
-        }
-        *first = pick->first;
-        *second = pick->second;
+        return Draw(weapon.attachments, count).name;
     }
 
 
     static void RollLoadout(const LoadoutPool& pool, Loadout* out)
     {
-        const WeaponPick& primary = DrawWeapon(pool.primaries, pool.primaryCount);
+        *out = {};
+        const WeaponPick& primary = Draw(pool.primaries, pool.primaryCount);
         out->primary = primary.name;
-        DrawAttachments(primary, &out->primaryAttachment, &out->primaryAttachment2);
+        out->primaryAttachment = DrawAttachment(primary);
 
-        const WeaponPick& secondary = DrawWeapon(pool.secondaries, pool.secondaryCount);
-        out->secondary = secondary.name;
-        DrawAttachments(secondary, &out->secondaryAttachment, &out->secondaryAttachment2);
+        const WeaponPick& sidearm = Draw(pool.sidearms, pool.sidearmCount);
+        out->sidearm = sidearm.name;
+        out->sidearmAttachment = DrawAttachment(sidearm);
 
-        out->lethal = DrawName(pool.lethals, pool.lethalCount).name;
-        out->equipment = DrawName(pool.equipment, pool.equipmentCount).name;
-        out->perk1 = DrawName(pool.perk1, pool.perk1Count).name;
-        out->perk2 = DrawName(pool.perk2, pool.perk2Count).name;
-        if (secondary.needsTwoPrimaries)
+        out->grenades[0] = Draw(pool.grenades, pool.grenadeCount).name;
+        out->gadgets[0] = Draw(pool.gadgets1, pool.gadget1Count).name;
+        out->gadgets[1] = Draw(pool.gadgets2, pool.gadget2Count).name;
+    }
+
+
+    bool HasGadget(const Loadout& loadout, const char* gadget)
+    {
+        for (const char* held : loadout.gadgets)
         {
-            out->perk2 = twoPrimariesPerk;
+            if (held && gadget && std::strcmp(held, gadget) == 0)
+            {
+                return true;
+            }
         }
-        out->perk3 = DrawName(pool.perk3, pool.perk3Count).name;
-        out->deathstreak = DrawName(deathstreakPicks, deathstreakPickCount).name;
-        out->tactical = DrawName(pool.tacticals, pool.tacticalCount).name;
+        return false;
+    }
 
-        const KillstreakSet& streaks = pool.killstreakSets[NextRand() % static_cast<unsigned int>(pool.killstreakSetCount)];
-        out->killstreaks[0] = streaks.streaks[0];
-        out->killstreaks[1] = streaks.streaks[1];
-        out->killstreaks[2] = streaks.streaks[2];
+
+    static const char* NameOrNone(const char* name)
+    {
+        return name ? name : "none";
     }
 
 
@@ -265,10 +239,9 @@ namespace jb::bots
         p.wobblePitchRate = Flrand(PersonalityRoll::wobbleRateMin, PersonalityRoll::wobbleRateMax);
         p.turnShare = Flrand(PersonalityRoll::turnShareMin, PersonalityRoll::turnShareMax);
         p.turnRateScale = Flrand(PersonalityRoll::turnRateScaleMin, PersonalityRoll::turnRateScaleMax);
-        p.isTuber = archetype == ArchetypeTuber;
-        p.isMeleeOnly = archetype == ArchetypeKnifer;
+        p.isMeleeOnly = archetype == ArchetypeBrawler;
         p.isNoob = archetype == ArchetypeNoob;
-        p.holdsSecondary = archetype == ArchetypeKnifer || archetype == ArchetypeShotgunner;
+        p.holdsSecondary = archetype == ArchetypeBrawler || archetype == ArchetypeShotgunner;
 
         p.isQuickscoper = RollPercent(def.quickscopePercent);
 
@@ -297,7 +270,6 @@ namespace jb::bots
         p.grenadesPerLife = 1 + p.grenadeHabit / 35;
         if (sniperLobby)
         {
-            p.isTuber = false;
             p.isMeleeOnly = false;
             p.holdsSecondary = false;
             p.isNoob = false;
@@ -305,22 +277,19 @@ namespace jb::bots
         bot.basePersonality = p;
         bot.hasBasePersonality = true;
 
-        BotLog("personality client %d %s%s agg %d cau %d obj %d team %d tricks %d nade %d focus %d sight %d sprint %d hip %.2f loadout %s/%s/%s %s/%s/%s %s %s %s %s %s %s %s streaks %s %s %s",
+        BotLog("personality client %d %s%s agg %d cau %d obj %d team %d tricks %d nade %d focus %d sight %d sprint %d hip %.2f loadout %s/%s %s/%s %s %s %s",
             clientNum, def.name, p.isQuickscoper ? " quickscoper" : "",
             p.aggression, p.caution, p.objectiveDrive, p.teamplay, p.tricks, p.grenadeHabit, p.focus,
             p.sightDiscipline, p.sprintPercent, p.hipScale,
-            bot.loadout.primary, bot.loadout.primaryAttachment, bot.loadout.primaryAttachment2,
-            bot.loadout.secondary, bot.loadout.secondaryAttachment, bot.loadout.secondaryAttachment2,
-            bot.loadout.lethal, bot.loadout.equipment, bot.loadout.perk1, bot.loadout.perk2, bot.loadout.perk3,
-            bot.loadout.deathstreak, bot.loadout.tactical,
-            bot.loadout.killstreaks[0], bot.loadout.killstreaks[1], bot.loadout.killstreaks[2]);
+            bot.loadout.primary, NameOrNone(bot.loadout.primaryAttachment),
+            bot.loadout.sidearm, NameOrNone(bot.loadout.sidearmAttachment),
+            NameOrNone(bot.loadout.grenades[0]), NameOrNone(bot.loadout.gadgets[0]), NameOrNone(bot.loadout.gadgets[1]));
     }
 
 
     void RerollLoadout(int clientNum)
     {
         BotState& bot = bots[clientNum];
-        const char* keptStreaks[3] = { bot.loadout.killstreaks[0], bot.loadout.killstreaks[1], bot.loadout.killstreaks[2] };
         if (tuning.sniperLobby != 0)
         {
             RollLoadout(sniperLobbyPool, &bot.loadout);
@@ -329,13 +298,9 @@ namespace jb::bots
         {
             RollLoadout(*archetypeTable[bot.personality.archetype].pool, &bot.loadout);
         }
-        for (int i = 0; i < 3; ++i)
-        {
-            bot.loadout.killstreaks[i] = keptStreaks[i];
-        }
-        BotLog("class client %d changes to %s/%s/%s %s/%s/%s %s %s %s %s %s", clientNum, bot.loadout.primary,
-            bot.loadout.primaryAttachment, bot.loadout.primaryAttachment2, bot.loadout.secondary,
-            bot.loadout.secondaryAttachment, bot.loadout.secondaryAttachment2, bot.loadout.lethal,
-            bot.loadout.equipment, bot.loadout.perk1, bot.loadout.perk2, bot.loadout.perk3);
+        BotLog("class client %d changes to %s/%s %s/%s %s %s %s", clientNum,
+            bot.loadout.primary, NameOrNone(bot.loadout.primaryAttachment),
+            bot.loadout.sidearm, NameOrNone(bot.loadout.sidearmAttachment),
+            NameOrNone(bot.loadout.grenades[0]), NameOrNone(bot.loadout.gadgets[0]), NameOrNone(bot.loadout.gadgets[1]));
     }
 }

@@ -42,7 +42,7 @@ namespace jb::bots
         static constexpr float straightDot   = 0.5f;
         static constexpr int   lookNodes     = 3;
         static constexpr float alignDeg      = 15.0f;
-        static constexpr int   knifePercent  = 95;
+        static constexpr int   meleePercent  = 95;
     };
 
     struct Arrive

@@ -24,7 +24,6 @@ namespace jb::bots
     struct PlayerBox
     {
         static constexpr float halfWidth           = 15.0f;
-        static constexpr float height              = 70.0f;
         static constexpr float standRoomLiftUnits  = 4.0f;
         static constexpr float standRoomHalfHeight = 31.0f;
         static constexpr float touchMargin         = 2.0f;
@@ -47,35 +46,14 @@ namespace jb::bots
     };
 
     static const GametypeEntry gametypeNames[] = {
+        { "as", GametypeAs },
+        { "be", GametypeBe },
         { "dm", GametypeDm },
-        { "war", GametypeWar },
-        { "dom", GametypeDom },
-        { "sd", GametypeSd },
-        { "sab", GametypeSab },
-        { "ctf", GametypeCtf },
         { "koth", GametypeKoth },
-        { "dd", GametypeDd },
-        { "oneflag", GametypeOneflag },
-        { "arena", GametypeArena },
-        { "gtnw", GametypeGtnw },
-        { "vip", GametypeVip },
-        { "tdm", GametypeWar },
+        { "os", GametypeOs },
+        { "tdm", GametypeTdm },
         { "vs", GametypeVs },
-        { "be", GametypeVip },
-        { "as", GametypeDm },
-        { "os", GametypeDm },
-        { "gun", GametypeDm },
-        { "oic", GametypeDm },
-        { "merc", GametypeDm },
-        { "glad", GametypeDm },
-        { "hvt", GametypeDm },
-        { "gg", GametypeWar },
-        { "joe", GametypeWar },
-        { "crank", GametypeWar },
-        { "mtdm", GametypeWar },
-        { "cwtest", GametypeWar },
-        { "convoy", GametypeWar },
-        { "escortplus", GametypeWar },
+        { "gg", GametypeTdm },
     };
 
     struct IconRole
@@ -83,30 +61,17 @@ namespace jb::bots
         const char* name;
         int role;
         bool hasLabel;
-        bool isFlag;
-        bool isOwn;
         int ownerTeam = 0;
         int ownerRole = RoleNone;
     };
 
     static const IconRole iconRoles[] = {
-        { "compass_point_neutral", RoleCapture, false, false, false },
-        { "compass_point_mi6", RoleCapture, false, false, false, 2, RoleDefend },
-        { "compass_point_org", RoleCapture, false, false, false, 1, RoleDefend },
-        { "compass_point_num", RoleDefend, true, false, true, 2, RoleDefuse },
-        { "waypoint_capture_flag", RolePickup, false, true, false },
-        { "waypoint_defend_flag", RoleDefend, false, true, true },
-        { "waypoint_return_flag", RolePickup, false, true, true },
-        { "waypoint_captureneutral", RoleCapture, true, false, false },
-        { "waypoint_capture", RoleCapture, true, false, false },
-        { "waypoint_defend", RoleDefend, true, false, true },
-        { "waypoint_target", RolePlant, true, false, false },
-        { "waypoint_defuse", RoleDefuse, true, false, true },
-        { "waypoint_bomb", RolePickup, false, false, false },
-        { "waypoint_escort", RoleEscort, false, false, true },
-        { "waypoint_kill", RoleKill, false, false, false },
-        { "compass_objpoint_ammo_friendly", RoleCrate, false, false, true },
-        { "compass_objpoint_ammo_enemy", RoleCrate, false, false, false },
+        { "compass_point_neutral", RoleCapture, false },
+        { "compass_point_mi6", RoleCapture, false, 2, RoleDefend },
+        { "compass_point_org", RoleCapture, false, 1, RoleDefend },
+        { "compass_point_num", RoleDefend, true, 2, RoleDefuse },
+        { "compass_point_golden", RolePickup, false },
+        { "compass_waypoint_captureneutral", RoleCapture, false, 1, RoleDefend },
     };
 
     static Gametype currentGametype = GametypeUnknown;
@@ -118,8 +83,6 @@ namespace jb::bots
     static ObjectivePoint points[BotLimits::teams][ObjectiveLimits::points] = {};
     static int pointCounts[BotLimits::teams] = {};
     static int lastRoles[BotLimits::teams][levelObjectiveCount] = {};
-    static float homeBase[BotLimits::teams][3] = {};
-    static bool hasHomeBase[BotLimits::teams] = {};
 
     static int slotNodes[levelObjectiveCount] = {};
     static bool hasSlotNode[levelObjectiveCount] = {};
@@ -263,7 +226,7 @@ namespace jb::bots
 
     static bool IsUseTriggerClass(const char* classname)
     {
-        return classname && (std::strcmp(classname, "trigger_use_touch") == 0 || std::strcmp(classname, "trigger_use") == 0);
+        return classname && std::strcmp(classname, "trigger_use") == 0;
     }
 
 
@@ -410,27 +373,21 @@ namespace jb::bots
             point.slot = slot;
             point.role = entry->role;
             point.label = label;
-            point.isFlag = entry->isFlag || currentGametype == GametypeCtf;
-            point.isOwn = entry->isOwn;
             point.node = -1;
             point.trigger = -1;
             if (!TryGetObjectiveOrigin(objective, point.origin, &point.carrier))
             {
                 continue;
             }
-            if (point.role == RolePlant && point.carrier >= 0)
+            if (point.role == RolePickup && point.carrier >= 0)
             {
                 point.role = RoleKill;
-            }
-            if ((point.role == RoleKill || point.role == RoleEscort) && point.carrier < 0)
-            {
-                continue;
             }
             if (point.carrier < 0)
             {
                 point.node = NodeForSlot(slot, point.origin);
             }
-            if (point.role == RolePlant || point.role == RoleDefuse || entry->ownerRole == RoleDefuse)
+            if (entry->ownerRole == RoleDefuse)
             {
                 point.trigger = FindUseTrigger(point.origin);
             }
@@ -447,18 +404,10 @@ namespace jb::bots
                 if (entry->ownerTeam != 0 && entry->ownerTeam == viewer)
                 {
                     seen.role = entry->ownerRole;
-                    seen.isOwn = true;
                 }
                 ++pointCounts[viewer];
                 isSeen[viewer][slot] = true;
                 NoteRoleChange(viewer, seen);
-                if (point.role == RoleDefend && entry->isFlag)
-                {
-                    homeBase[viewer][0] = point.origin[0];
-                    homeBase[viewer][1] = point.origin[1];
-                    homeBase[viewer][2] = point.origin[2];
-                    hasHomeBase[viewer] = true;
-                }
             }
         }
 
@@ -506,7 +455,6 @@ namespace jb::bots
         for (int team = 0; team < BotLimits::teams; ++team)
         {
             pointCounts[team] = 0;
-            hasHomeBase[team] = false;
             for (int slot = 0; slot < levelObjectiveCount; ++slot)
             {
                 lastRoles[team][slot] = RoleNone;
@@ -540,7 +488,7 @@ namespace jb::bots
     const char* RoleName(int role)
     {
         static const char* const names[RoleCount] = {
-            "none", "capture", "defend", "plant", "defuse", "pickup", "escort", "kill", "crate",
+            "none", "capture", "defend", "defuse", "pickup", "kill",
         };
         if (role < 0 || role >= RoleCount)
         {
@@ -552,7 +500,7 @@ namespace jb::bots
 
     bool IsTeamBased()
     {
-        return currentGametype != GametypeDm;
+        return currentGametype != GametypeDm && currentGametype != GametypeOs && currentGametype != GametypeAs;
     }
 
 
@@ -560,26 +508,14 @@ namespace jb::bots
     {
         switch (currentGametype)
         {
-        case GametypeDom:
-        case GametypeSd:
-        case GametypeSab:
-        case GametypeCtf:
         case GametypeKoth:
-        case GametypeDd:
-        case GametypeOneflag:
-        case GametypeGtnw:
+        case GametypeAs:
+        case GametypeBe:
         case GametypeVs:
             return true;
         default:
             return false;
         }
-    }
-
-
-    bool IsBombMode()
-    {
-        return currentGametype == GametypeSd || currentGametype == GametypeSab || currentGametype == GametypeDd
-            || currentGametype == GametypeVs;
     }
 
 
@@ -612,19 +548,6 @@ namespace jb::bots
     }
 
 
-    const ObjectivePoint* CarriedObjective(int team, int clientNum)
-    {
-        for (int i = 0; i < ObjectiveCount(team); ++i)
-        {
-            if (points[team][i].role == RoleEscort && points[team][i].carrier == clientNum)
-            {
-                return &points[team][i];
-            }
-        }
-        return nullptr;
-    }
-
-
     bool TryGetCompassCarrier(int team, int clientNum, float* outFeet)
     {
         for (int i = 0; i < ObjectiveCount(team); ++i)
@@ -639,33 +562,6 @@ namespace jb::bots
             }
         }
         return false;
-    }
-
-
-    bool HasSingleBomb(int team)
-    {
-        for (int i = 0; i < ObjectiveCount(team); ++i)
-        {
-            const ObjectivePoint& point = points[team][i];
-            if (!point.isFlag && (point.role == RoleEscort || point.role == RolePickup))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-
-    bool TryGetHomeBase(int team, float* out)
-    {
-        if (team <= 0 || team >= BotLimits::teams || !hasHomeBase[team])
-        {
-            return false;
-        }
-        out[0] = homeBase[team][0];
-        out[1] = homeBase[team][1];
-        out[2] = homeBase[team][2];
-        return true;
     }
 
 
@@ -708,22 +604,13 @@ namespace jb::bots
         {
             return false;
         }
-        const char* classname = EntityClassname(&g_entities[useTriggerEntities[trigger]]);
-        if (classname && std::strcmp(classname, "trigger_use") == 0)
-        {
-            const float eye[3] = { feet[0], feet[1], feet[2] + UseTrigger::eyeRise };
-            const float centre[3] = { (mins[0] + maxs[0]) * 0.5f, (mins[1] + maxs[1]) * 0.5f, (mins[2] + maxs[2]) * 0.5f };
-            const float dx = centre[0] - eye[0];
-            const float dy = centre[1] - eye[1];
-            const float dz = centre[2] - eye[2];
-            const float useReach = UseTrigger::reach - PlayerBox::touchMargin;
-            return dx * dx + dy * dy + dz * dz < useReach * useReach
-                && HasUseSight(eye, centre);
-        }
-        const float reach = PlayerBox::halfWidth - PlayerBox::touchMargin;
-        return feet[0] + reach > mins[0] && feet[0] - reach < maxs[0]
-            && feet[1] + reach > mins[1] && feet[1] - reach < maxs[1]
-            && feet[2] + PlayerBox::height - PlayerBox::touchMargin > mins[2] && feet[2] + PlayerBox::touchMargin < maxs[2];
+        const float eye[3] = { feet[0], feet[1], feet[2] + UseTrigger::eyeRise };
+        const float centre[3] = { (mins[0] + maxs[0]) * 0.5f, (mins[1] + maxs[1]) * 0.5f, (mins[2] + maxs[2]) * 0.5f };
+        const float dx = centre[0] - eye[0];
+        const float dy = centre[1] - eye[1];
+        const float dz = centre[2] - eye[2];
+        const float useReach = UseTrigger::reach - PlayerBox::touchMargin;
+        return dx * dx + dy * dy + dz * dz < useReach * useReach && HasUseSight(eye, centre);
     }
 
 

@@ -10,8 +10,8 @@ namespace jb::bots
         ArchetypeFlanker,
         ArchetypeSniper,
         ArchetypeSupport,
-        ArchetypeTuber,
-        ArchetypeKnifer,
+        ArchetypeGrenadier,
+        ArchetypeBrawler,
         ArchetypeShotgunner,
         ArchetypeCamper,
         ArchetypeNoob,
@@ -24,19 +24,13 @@ namespace jb::bots
     {
         const char* primary;
         const char* primaryAttachment;
-        const char* primaryAttachment2;
-        const char* secondary;
-        const char* secondaryAttachment;
-        const char* secondaryAttachment2;
-        const char* lethal;
-        const char* perk1;
-        const char* perk2;
-        const char* perk3;
-        const char* deathstreak;
-        const char* equipment;
-        const char* tactical;
-        const char* killstreaks[3];
+        const char* sidearm;
+        const char* sidearmAttachment;
+        const char* grenades[3];
+        const char* gadgets[2];
     };
+
+    bool HasGadget(const Loadout& loadout, const char* gadget);
 
 
     struct Personality
@@ -65,7 +59,6 @@ namespace jb::bots
         int grenadesPerLife;
         bool holdsSecondary;
         bool isMeleeOnly;
-        bool isTuber;
         bool isNoob;
     };
 

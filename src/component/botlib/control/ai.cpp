@@ -1,5 +1,4 @@
 #include "component/botlib/control/ai.hpp"
-#include "component/botlib/control/loadouttable.hpp"
 #include "component/botlib/control/objectives.hpp"
 #include <cmath>
 #include <cstring>
@@ -28,65 +27,16 @@ namespace jb::bots
 
     struct Mood
     {
-        static constexpr int checkMs          = 2000;
-        static constexpr int tiltDeaths       = 3;
-        static constexpr int restlessMs       = 45000;
-        static constexpr int protectStreakMin = 5;
+        static constexpr int checkMs    = 2000;
+        static constexpr int tiltDeaths = 3;
+        static constexpr int restlessMs = 45000;
     };
 
     enum MoodFlag
     {
-        MoodTilted     = 1,
-        MoodProtecting = 2,
-        MoodRestless   = 4,
+        MoodTilted   = 1,
+        MoodRestless = 2,
     };
-
-    static int StreakKillsFor(const char* name)
-    {
-        if (!name)
-        {
-            return 0;
-        }
-        for (int i = 0; i < streakCostCount; ++i)
-        {
-            if (std::strcmp(streakCosts[i].name, name) == 0)
-            {
-                return streakCosts[i].kills;
-            }
-        }
-        return 0;
-    }
-
-
-    static int KillsOf(int clientNum)
-    {
-        const gentity_s* entity = &g_entities[clientNum];
-        const gclient_s* gclient = entity->client;
-        if (!gclient)
-        {
-            return 0;
-        }
-        return gclient->sess.kills;
-    }
-
-
-    static bool IsOneShortOfStreak(const BotState& bot, int killsThisLife)
-    {
-        int discount = 0;
-        if (bot.loadout.perk2 && std::strcmp(bot.loadout.perk2, "specialty_hardline") == 0)
-        {
-            discount = 1;
-        }
-        for (int i = 0; i < 3; ++i)
-        {
-            const int cost = StreakKillsFor(bot.loadout.killstreaks[i]) - discount;
-            if (cost >= Mood::protectStreakMin && killsThisLife == cost - 1)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 
 
     static int ClampTrait(int value)
@@ -122,13 +72,6 @@ namespace jb::bots
                 mood.caution = ClampTrait(mood.caution - 20);
                 mood.grenadeHabit = ClampTrait(mood.grenadeHabit + 15);
             }
-            if (IsOneShortOfStreak(bot, KillsOf(clientNum) - bot.killsAtLifeStart))
-            {
-                flags |= MoodProtecting;
-                mood.aggression = ClampTrait(mood.aggression - 30);
-                mood.caution = ClampTrait(mood.caution + 35);
-                mood.sprintPercent = ClampTrait(mood.sprintPercent - 15);
-            }
             if (now - bot.lastEnemySeenTime > Mood::restlessMs)
             {
                 flags |= MoodRestless;
@@ -143,10 +86,6 @@ namespace jb::bots
             if ((flags & MoodTilted) != 0)
             {
                 strcat_s(note, " tilted");
-            }
-            if ((flags & MoodProtecting) != 0)
-            {
-                strcat_s(note, " protecting its streak");
             }
             if ((flags & MoodRestless) != 0)
             {
@@ -195,7 +134,6 @@ namespace jb::bots
         bot.yyNextTime = ServerTimeMs() + IrandMs(1500, 4000);
 
         const int now = ServerTimeMs();
-        bot.killsAtLifeStart = KillsOf(clientNum);
         bot.lifeStartTime = now;
         bot.lastEnemySeenTime = now;
         bot.pauseNextTime = now + IrandMs(0, LifeStart::timerSpreadMs);
@@ -305,13 +243,6 @@ namespace jb::bots
             TickTasks(clientNum, self);
         }
 
-        if (RunKillstreakAi(clientNum, input))
-        {
-            bots[clientNum].useStartTime = 0;
-            bots[clientNum].aiMode = "killstreak";
-            return;
-        }
-
         RunCombatAi(clientNum, input, true);
 
         {
@@ -372,7 +303,6 @@ namespace jb::bots
         {
             RunObjectiveAction(clientNum, self, input);
             RunGrenadeEvasion(clientNum, self, input);
-            KeepTurretInput(clientNum, self, input);
         }
     }
 
@@ -380,6 +310,10 @@ namespace jb::bots
     void DriveBot(int clientNum, bool wantFrozen)
     {
         DriveBotInner(clientNum, wantFrozen);
+        if (tuning.prone == 0)
+        {
+            bots[clientNum].input.buttons &= ~cmdButtonProne;
+        }
         ApplyViewKick(clientNum, bots[clientNum].input);
 
         if (!debugOn || ((debugTick + clientNum * 5) % 100) != 0)

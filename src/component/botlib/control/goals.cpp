@@ -546,64 +546,6 @@ namespace jb::bots
         entry.isPending = true;
     }
 
-    static int radarSweepTime = 0;
-    static int radarLogTime[2] = {};
-
-    static void ReportRadarSighting(int team, int enemy, const float* enemyFeet, int now)
-    {
-        EnemyIntel& entry = teamIntel[HeatLane(team)][enemy];
-        const float bearing = Flrand(0.0f, 6.2831853f);
-        const float fuzz = Flrand(0.0f, Radar::fuzzUnits);
-        entry.knownFeet[0] = enemyFeet[0] + std::cos(bearing) * fuzz;
-        entry.knownFeet[1] = enemyFeet[1] + std::sin(bearing) * fuzz;
-        entry.knownFeet[2] = enemyFeet[2];
-        entry.knownTime = now;
-        entry.knownArea = waypoints::AreaOf(waypoints::Nearest(entry.knownFeet));
-        entry.isPending = false;
-    }
-
-    void SweepRadar()
-    {
-        if (!IsTeamBased())
-        {
-            return;
-        }
-        const int now = ServerTimeMs();
-        if (now < radarSweepTime && radarSweepTime - now <= Radar::sweepMs)
-        {
-            return;
-        }
-        radarSweepTime = now + Radar::sweepMs;
-        const int numClients = svs_numClients;
-        for (int team = 1; team <= 2; ++team)
-        {
-            const bool hasRadar = level_teamHasRadar[team];
-            if (!hasRadar)
-            {
-                continue;
-            }
-            int shown = 0;
-            for (int enemy = 0; enemy < numClients && enemy <= clientLimit; ++enemy)
-            {
-                const PlayerView view = ReadPlayerView(enemy);
-                if (!view.isPlaying || view.team == team || view.team < 1 || view.team > 2)
-                {
-                    continue;
-                }
-                float feet[3];
-                FeetOf(view, feet);
-                ReportRadarSighting(team, enemy, feet, now);
-                ++shown;
-            }
-            int& logTime = radarLogTime[team - 1];
-            if (now - logTime > Radar::logGapMs || now < logTime)
-            {
-                logTime = now;
-                BotLog("radar team %d sweeps %d enemies onto the map", team, shown);
-            }
-        }
-    }
-
     static bool BuildExposure(int team, int now)
     {
         const int areaCount = waypoints::AreaCount();
@@ -792,7 +734,7 @@ namespace jb::bots
         }
 
         float nodeCost = 0.0f;
-        if (task.kind == TaskCapture || task.kind == TaskPlant)
+        if (task.kind == TaskCapture)
         {
             nodeCost = Flank::attackNodeCost * (0.5f + static_cast<float>(bot.personality.caution) / 100.0f);
         }
@@ -1424,7 +1366,7 @@ namespace jb::bots
                 && shotTime > bot.huntKnownTime)
             {
                 const float bearing = Flrand(0.0f, 6.2831853f);
-                const float fuzz = Flrand(0.0f, Radar::fuzzUnits);
+                const float fuzz = Flrand(0.0f, Hunt::shotFuzzUnits);
                 bot.huntKnownPos[0] = shotFeet[0] + std::cos(bearing) * fuzz;
                 bot.huntKnownPos[1] = shotFeet[1] + std::sin(bearing) * fuzz;
                 bot.huntKnownPos[2] = shotFeet[2];
@@ -1489,7 +1431,7 @@ namespace jb::bots
         {
             const bool onSpell = bot.task.kind == TaskHold || bot.task.kind == TaskFollow
                 || bot.task.kind == TaskDefend || bot.task.kind == TaskCapture
-                || bot.task.kind == TaskPlant || bot.task.kind == TaskDefuse;
+                || bot.task.kind == TaskDefuse;
             if (!onSpell || RollPercent(personality.aggression))
             {
                 RequestHunt(clientNum, lostClient, now + SharedTiming::huntRetargetMinMs, PriorityPlan, "lost");
@@ -1996,11 +1938,6 @@ namespace jb::bots
         {
             return -1;
         }
-        const int humanNode = PickHumanHold(clientNum, around, minUnits, maxUnits, outLookYaw);
-        if (humanNode >= 0)
-        {
-            return humanNode;
-        }
         if (waypoints::AreaCount() > 0)
         {
             return PickHoldNodeByAreas(clientNum, around, minUnits, maxUnits, -1, outLookYaw);
@@ -2224,50 +2161,6 @@ namespace jb::bots
     }
 
 
-    bool RequestSkyCover(int clientNum, const PlayerView& self)
-    {
-        if (!waypoints::IsLoaded() || !HasSkyInfo())
-        {
-            return false;
-        }
-        float feet[3];
-        FeetOf(self, feet);
-        const int here = waypoints::Nearest(feet);
-        if (here < 0 || !IsNodeUnderSky(here))
-        {
-            return false;
-        }
-        int best = -1;
-        float bestSq = CoverSpot::searchSq;
-        for (int n = 0; n < waypoints::Count(); ++n)
-        {
-            if (waypoints::ChildCount(n) == 0 || IsNodeUnderSky(n))
-            {
-                continue;
-            }
-            const float distanceSq = GraphDistanceSq(feet, waypoints::Origin(n));
-            if (distanceSq < bestSq)
-            {
-                best = n;
-                bestSq = distanceSq;
-            }
-        }
-        if (best < 0)
-        {
-            return false;
-        }
-        const float* origin = waypoints::Origin(best);
-        const float lookYaw = ViewYawOf(clientNum);
-        if (!RequestCoverAt(clientNum, origin, lookYaw))
-        {
-            return false;
-        }
-        BotLog("cover client %d runs for node %d at %.0f %.0f %.0f, under a roof from enemy air", clientNum, best,
-            origin[0], origin[1], origin[2]);
-        return true;
-    }
-
-
     GoalKind ChooseGoal(int clientNum, const PlayerView& self, const float* feet, int start,
                         int* outGoal, const char** outKind)
     {
@@ -2380,7 +2273,6 @@ namespace jb::bots
         case TaskHold:
         case TaskDefend:
         case TaskCapture:
-        case TaskPlant:
         case TaskDefuse:
         {
             const int goal = task.node;

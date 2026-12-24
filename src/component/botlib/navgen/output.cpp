@@ -813,7 +813,7 @@ namespace jb::bots::navgen
                     _snprintf_s(reason, sizeof(reason), _TRUNCATE, "node line cut short");
                     break;
                 }
-                if (type < 0 || type > waypoints::NodeJavelin)
+                if (type < 0 || type > waypoints::fileNodeTypeMax)
                 {
                     rejectedNode = i;
                     _snprintf_s(reason, sizeof(reason), _TRUNCATE, "unknown node type %d", type);
@@ -917,12 +917,12 @@ namespace jb::bots::navgen
         {
             if (rejectedNode >= 0)
             {
-                Report("navgen: %s rejected at node %d: %s; the baked set is the fallback\n",
+                Report("navgen: %s rejected at node %d: %s\n",
                        loadPath, rejectedNode, reason);
             }
             else
             {
-                Report("navgen: %s rejected: %s; the baked set is the fallback\n", loadPath, reason);
+                Report("navgen: %s rejected: %s\n", loadPath, reason);
             }
             return false;
         }
@@ -1242,7 +1242,7 @@ namespace jb::bots::navgen
         const char* warning = "";
         if (mantleBuckets[4])
         {
-            warning = " (started from a jump: Mantle_CheckLedge again in the air)";
+            warning = " (started from a jump)";
         }
         Report("navgen: mantle rises: %d to 30, %d at 31-40, %d at 41-50, %d at 51-60, %d over 60%s\n",
                mantleBuckets[0], mantleBuckets[1], mantleBuckets[2], mantleBuckets[3], mantleBuckets[4], warning);
